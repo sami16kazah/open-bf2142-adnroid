@@ -12,12 +12,6 @@ final class TouchSettings {
     /** AIM button modes: each tap toggles the zoom; zoomed while touched; a toggle, but a touch of 400 ms
      *  or more that starts unzoomed zooms only until the lift. */
     static final int AIM_TOGGLE = 0, AIM_HOLD = 1, AIM_PEEK = 2;
-    /** Gyroscope aiming: off, whenever the view can be aimed, or only while the weapon is zoomed. */
-    static final int GYRO_OFF = 0, GYRO_ALWAYS = 1, GYRO_ZOOMED = 2;
-    int gyro = GYRO_OFF;
-    /** Gyroscope speed, percent of one to one (the view turns as far as the phone). */
-    int gyroSpeed = 100;
-    boolean gyroInvertY;
 
     /** Look (drag on the right, infantry) speed, percent of the default. */
     int look = 100;
@@ -31,6 +25,8 @@ final class TouchSettings {
     int turretVertical = 70;
     /** Land and sea seats aim with a look drag instead of the turret stick. */
     boolean vehicleDrag;
+    /** That drag's speed, percent (its own setting; until it is set, the look speed). */
+    int vehicleDragSpeed = 100;
     /** Button size, percent (80-120: larger buttons would close the gaps between them). */
     int size = 100;
     /** Button visibility, percent. */
@@ -51,6 +47,20 @@ final class TouchSettings {
     boolean forwardLock = true;
     /** A left FIRE (and left ALT) in seats that cannot move. */
     boolean leftFire = true;
+    /** A second FIRE at the upper left on foot, for the left index finger while the thumb moves. */
+    boolean footFire;
+    /** A finger that holds FIRE or AIM and slides turns the view (off: those buttons only press). */
+    boolean slideAim = true;
+    /** LOOK in aircraft stays on until it is pressed again (then the middle mouse button does the same there). */
+    boolean lookToggle;
+    /** Gyroscope aiming: off, whenever the view can be aimed, or only while the weapon is zoomed or fires. */
+    static final int GYRO_OFF = 0, GYRO_ALWAYS = 1, GYRO_ZOOMED = 2, GYRO_FIRING = 3;
+    int gyro = GYRO_OFF;
+    /** Gyroscope speed, percent of one to one (the view turns as far as the phone). */
+    int gyroSpeed = 100;
+    /** Its up and down speed, percent of its sideways speed. */
+    int gyroVertical = 100;
+    boolean gyroInvertY;
     /** WPN tap: next weapon (F) instead of the previous one. */
     boolean wpnNext;
     /** EXIT hold before E, ms; ejecting and aircraft seats add 100 ms. */
@@ -67,7 +77,7 @@ final class TouchSettings {
     static final int TOUCH_SHOWN = 0, TOUCH_AUTO = 1, TOUCH_HIDDEN = 2;
     int touchMode = TOUCH_AUTO;
     /** Helicopter tilt mode: the right stick sets how far the helicopter leans and a released stick levels
-     *  it (off: the stick turns it, like a mouse). */
+     *  it (off: the stick turns it, like a mouse). The LEVEL button switches it in the game. */
     boolean heliTilt = true;
     /** The lean at full stick in tilt mode, degrees. */
     int heliTiltMax = 15;
@@ -90,6 +100,7 @@ final class TouchSettings {
         s.turret = clamp(p.getInt("turret", s.turret), 50, 200);
         s.turretVertical = clamp(p.getInt("turretVertical", s.turretVertical), 40, 100);
         s.vehicleDrag = p.getInt("vehicleAim", 0) == 1;
+        s.vehicleDragSpeed = clamp(p.getInt("vehicleDragSpeed", s.look), 25, 400);
         s.size = clamp(p.getInt("size", s.size), 80, 120);
         s.opacity = clamp(p.getInt("opacity", s.opacity), 30, 150);
         s.invertFlight = p.getBoolean("invertFlight", s.invertFlight);
@@ -100,6 +111,13 @@ final class TouchSettings {
         s.autoReload = p.getBoolean("autoReload", s.autoReload);
         s.forwardLock = p.getBoolean("forwardLock", s.forwardLock);
         s.leftFire = p.getBoolean("leftFire", s.leftFire);
+        s.footFire = p.getBoolean("footFire", s.footFire);
+        s.lookToggle = p.getBoolean("lookToggle", s.lookToggle);
+        s.gyro = clamp(p.getInt("gyro", s.gyro), GYRO_OFF, GYRO_FIRING);
+        s.gyroSpeed = clamp(p.getInt("gyroSpeed", s.gyroSpeed), 25, 300);
+        s.gyroVertical = clamp(p.getInt("gyroVertical", s.gyroVertical), 25, 200);
+        s.slideAim = p.getBoolean("slideAim", s.slideAim);
+        s.gyroInvertY = p.getBoolean("gyroInvertY", s.gyroInvertY);
         s.wpnNext = p.getInt("wpnTap", 0) == 1;
         s.exitHold = clamp(p.getInt("exitHold", s.exitHold), 0, 800);
         s.minPress = clamp(p.getInt("minPress", s.minPress), 80, 200);
@@ -111,9 +129,6 @@ final class TouchSettings {
         s.voice = p.getBoolean("voice", false);
         s.pedals = clamp(p.getInt("pedals", 0), 0, 7);
         s.tips = p.getInt("tips", 0);
-        s.gyro = clamp(p.getInt("gyro", s.gyro), GYRO_OFF, GYRO_ZOOMED);
-        s.gyroSpeed = clamp(p.getInt("gyroSpeed", s.gyroSpeed), 25, 300);
-        s.gyroInvertY = p.getBoolean("gyroInvertY", false);
         return s;
     }
 
@@ -121,15 +136,18 @@ final class TouchSettings {
         c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putInt("look", look).putInt("zoomLook", zoomLook).putInt("flight", flight)
                 .putInt("turret", turret).putInt("turretVertical", turretVertical)
-                .putInt("vehicleAim", vehicleDrag ? 1 : 0).putInt("size", size).putInt("opacity", opacity)
+                .putInt("vehicleAim", vehicleDrag ? 1 : 0)
+                .putInt("vehicleDragSpeed", vehicleDragSpeed).putBoolean("footFire", footFire)
+                .putBoolean("lookToggle", lookToggle).putInt("gyro", gyro).putInt("gyroSpeed", gyroSpeed)
+                .putBoolean("gyroInvertY", gyroInvertY).putInt("gyroVertical", gyroVertical)
+                .putBoolean("slideAim", slideAim).putInt("size", size).putInt("opacity", opacity)
                 .putBoolean("invertFlight", invertFlight).putBoolean("crouchToggle", crouchToggle)
                 .putBoolean("haptics", haptics).putInt("aimMode", aimMode).putBoolean("rezoom", rezoom)
                 .putBoolean("autoReload", autoReload).putBoolean("forwardLock", forwardLock)
                 .putBoolean("leftFire", leftFire).putInt("wpnTap", wpnNext ? 1 : 0).putInt("exitHold", exitHold)
                 .putInt("minPress", minPress).putBoolean("hints", hints).putInt("spread", spread)
                 .putBoolean("heliTilt", heliTilt).putInt("touchMode", touchMode).putInt("heliLean", heliTiltMax)
-                .putBoolean("voice", voice).putInt("pedals", pedals)
-                .putInt("gyro", gyro).putInt("gyroSpeed", gyroSpeed).putBoolean("gyroInvertY", gyroInvertY).commit();   // on disk before the game process reads it
+                .putBoolean("voice", voice).putInt("pedals", pedals).commit();   // on disk before the game process reads it
     }
 
     /** Remembers which one-time tips were shown (turning Control hints off and on does not repeat them). */

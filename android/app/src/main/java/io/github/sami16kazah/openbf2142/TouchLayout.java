@@ -239,7 +239,7 @@ final class TouchLayout {
 
     // control ids: stable names written into FpsPad's Btn declarations, never derived from array order
     private static final String ARROWS = "ARROW PAD: moves a zoomed map";
-    /** {id, domain, caption} of the 40 built-in controls; the caption says what a slot holds. */
+    /** {id, domain, caption} of the 42 built-in controls; the caption says what a slot holds. */
     static final String[][] CONTROLS = {
             {"m.esc", MENU, "ESC"}, {"m.keys", MENU, "KEYS (the keyboard)"},
             {"h.esc", SCREEN, "ESC"}, {"h.yes", SCREEN, "YES"}, {"h.no", SCREEN, "NO"},
@@ -272,6 +272,8 @@ final class TouchLayout {
             {"thrup", PLAY, "THR+ in jets \u00B7 UP in helicopters (pedals)"},
             {"thrdown", PLAY, "THR- in jets \u00B7 DOWN in helicopters (pedals)"},
             {"boost", PLAY, "AB: afterburner (jet pedals)"},
+            {"ffire", PLAY, "left FIRE on foot (a launcher option)"},
+            {"hover", PLAY, "LEVEL in gunships and transports: levels them, on or off"},
     };
     /** Resolving ignores hide=1 for these, and the editor refuses it: MORE holds EDIT HUD, KEYS the keyboard. */
     static final Set<String> UNHIDEABLE = set("more", "m.keys", "h.keys");

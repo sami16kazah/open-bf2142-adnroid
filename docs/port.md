@@ -158,6 +158,34 @@ The user's copy is the DVD installer (InstallShield 10.5) with `BF2142_Update_1.
   0.0.0.0 entries. OpenSSL on Android comes from CPython's package (libssl_python.so, libcrypto_python.so).
 - Singleplayer and co-op list 32 and 64 beside 16 (scanMenuMaps, from the levels' server.zip layers).
 
+- Frame time: the phone logs show a processor-limited game (22 ms a frame at Low with 20 bots: ticks 6, sync 6-7,
+  draw 7), so the renderer stopped asking about everything every frame:
+  - the world keeps an index of its bodies and says which objects changed (`GameWorld::changingObjects`,
+    `bodiesChanged`); the renderer's instances settle once their object stands still for a tick and are left alone until
+    it changes (`Render/TickBlend.h`, `stepObjectBlend`), with every instance looked at once in 64 frames as a safety net;
+  - the HUD's variables, fonts and textures are looked up once instead of by name each frame. 400 random HUD states gave
+    byte for byte the same draw list, in 0.44 instead of 0.82 ms at worst on a PC;
+  - `libmain.so` is linked with `-Bsymbolic-functions`: its own calls do not go through the loader's table.
+- `BF2142_ULTRA_LOW=1` (`Render/UltraLow.h`): no undergrowth, the fog's end down to 35 % of the level's (the game stops at half),
+  and scenery drawn to three quarters of its distance. Soldiers and vehicles are drawn as far as on Low.
+- The engine's failures end in "return 1" after a line in the log. `AndroidMain.cpp` repeats that line as
+  `FATAL ERROR: ...`, so the launcher can show it and the inbox can tell errors apart. Exit code 75 is the restart with
+  another mod, no error. The first line of a log names the game folder, which the inbox asks for.
+
+## The launcher's files, mods and logs (from the Battlefield 2 port)
+
+- `SourceFolder` moves a file from the picked folder by copying it and deleting the original once its copy is on the
+  storage; files over 32 MB go in pieces from their end, so a move needs about 150 MB free. `GameFolder` takes `mods`,
+  `python`, `Settings`, `Admin` and the top folder's files without Windows programs. `.importing` in the game folder marks
+  an unfinished import: the launcher asks for the folder again and the move goes on.
+- `ModImport`: a mod is a folder with a `mod.desc`; folders its archive lists mount from come with it. Zips, self-extracting
+  zips and NSIS installers are read, never run. `mods/bf2142` is never replaced.
+- `GameFiles` reads the end record of each archive before the game starts, and compares the main archives of `bf2142` with
+  their sizes in 1.51.
+- `CrashLog` blanks names, chat, addresses, passwords and mails line by line (`LINES` lists the engine's lines that hold
+  them; a new engine line that names a player belongs there) and packs the log for the inbox that the Battlefield 2 port
+  runs.
+
 ## Phone notes (to be confirmed on the A25)
 
 - SDL_GPU on Mali-G68 / Vulkan 1.1: untested.

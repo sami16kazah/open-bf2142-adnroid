@@ -7,24 +7,28 @@ import java.io.File;
  * drawing resolution to match a phone.
  * <ul>
  * <li>BF2142_TEXTURE_SKIP: the phone's GPU has no DXT (BC) textures, so the engine unpacks them on load (4-8
- * times the memory); big textures lose this many top mip levels (Very low 3, Low 2, Medium 1: a quarter of the
- * memory).</li>
+ * times the memory); big textures lose this many top mip levels (Ultra low 4, Very low 3, Low 2, Medium 1: a
+ * quarter of the memory).</li>
  * <li>BF2142_RENDER_SCALE: the frame is drawn at this part of the screen's size and scaled up.</li>
+ * <li>BF2142_ULTRA_LOW: no undergrowth, closer fog, far scenery left out sooner (engine: Render/UltraLow.h).</li>
  * <li>Every profile's Video.con takes the preset's quality rows.</li>
  * </ul>
  */
 final class Graphics {
-    // stored indices stay 0 Low, 1 Medium, 2 High (older launchers' settings); 3 Very low came later
-    static final String[] NAMES = {"Low", "Medium", "High", "Very low"};
-    static final int DEFAULT = 1;
-    /** The launcher's order: Very low first. */
-    static final int[] SHOWN = {3, 0, 1, 2};
-    private static final int[] TEXTURE_SKIP = {2, 1, 0, 3};
-    private static final int[] RENDER_SCALE = {50, 60, 80, 40};
-    private static final String[] VIEW_DISTANCE = {"0.6", "0.75", "1", "0.5"};
-    private static final String[] BLOOM = {"0", "0", "1", "0"};
+    // stored indices stay 0 Low, 1 Medium, 2 High (older launchers' settings); 3 Very low and 4 Ultra low came later
+    static final String[] NAMES = {"Low", "Medium", "High", "Very low", "Ultra low"};
+    static final int DEFAULT = 1, ULTRA_LOW = 4;
+    /** The launcher's order: the fastest first. */
+    static final int[] SHOWN = {4, 3, 0, 1, 2};
+    private static final int[] TEXTURE_SKIP = {2, 1, 0, 3, 4};
+    private static final int[] RENDER_SCALE = {50, 60, 80, 40, 33};
+    /** Fewer lines than these are unreadable on every screen: a preset does not go below (the launcher's slider may). */
+    private static final int LEAST_LINES = 320;
+    static final int LEAST_SCALE = 20;
+    private static final String[] VIEW_DISTANCE = {"0.6", "0.75", "1", "0.5", "0.35"};
+    private static final String[] BLOOM = {"0", "0", "1", "0", "0"};
     // VideoSettings.setVideoOptionScheme: the game's own Low / Medium / High
-    private static final int[] SCHEME = {0, 1, 2, 0};
+    private static final int[] SCHEME = {0, 1, 2, 0, 0};
     private static final String[] ROWS = {"TerrainQuality", "GeometryQuality", "LightingQuality",
             "DynamicLightingQuality", "DynamicShadowsQuality", "EffectsQuality", "TextureQuality", "TextureFilteringQuality"};
     // the game's presets (MenuBindings::applyVideoScheme) for a phone: dynamic lights and shadows off below
@@ -34,11 +38,12 @@ final class Graphics {
             {2, 2, 1, 0, 0, 1, 3, 2},
             {3, 3, 3, 2, 2, 3, 3, 3},
             {1, 1, 1, 0, 0, 1, 1, 1}, // Very low: the game's lowest of every row (MenuBindings kLowest)
+            {1, 1, 1, 0, 0, 1, 1, 1}, // Ultra low: the same, and BF2142_ULTRA_LOW
     };
 
     static String[] shownNames() {
         String[] out = new String[SHOWN.length];
-        for (int i = 0; i < SHOWN.length; i++) out[i] = NAMES[SHOWN[i]] + (SHOWN[i] == 3 ? " (older phones)" : "");
+        for (int i = 0; i < SHOWN.length; i++) out[i] = NAMES[SHOWN[i]] + (SHOWN[i] == ULTRA_LOW ? " (very old phones)" : SHOWN[i] == 3 ? " (older phones)" : "");
         return out;
     }
 
@@ -51,10 +56,10 @@ final class Graphics {
 
     static int textureSkip(int preset) { return TEXTURE_SKIP[preset]; }
 
-    /** The launcher's own render scale (per cent) when set, else the preset's. */
-    static String renderScale(int preset, int override) {
-        int percent = override > 0 ? override : RENDER_SCALE[preset];
-        return String.format(java.util.Locale.ROOT, "%.2f", Math.max(30, Math.min(100, percent)) / 100f);
+    /** The launcher's own render scale (per cent) when set, else the preset's, for a screen of this many lines. */
+    static String renderScale(int preset, int override, int lines) {
+        int percent = override > 0 ? override : Math.max(RENDER_SCALE[preset], lines > 0 ? 100 * LEAST_LINES / lines : 0);
+        return String.format(java.util.Locale.ROOT, "%.2f", Math.max(LEAST_SCALE, Math.min(100, percent)) / 100f);
     }
 
     static int defaultRenderScale(int preset) { return RENDER_SCALE[preset]; }

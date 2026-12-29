@@ -22,14 +22,21 @@ import java.util.List;
  * own process (":game"; the launcher stays behind it). The touch controls (FpsPad) lie over SDL's surface.
  */
 public class GameActivity extends SDLActivity {
-    private static native boolean nativeSetup(String engineDir, String log);
+    private static native boolean nativeSetup(String gameDir, String engineDir, String log);
+    /** Ends this process at once (AndroidMain.cpp). */
+    private static native void nativeLeave();
     private static native void nativeLog(String line);
     private static native int nativeInGame();
     private static native void nativePlayerStates(int[] out);
     private static native void nativeVisible(boolean visible);
     private static native boolean nativeTextInput();
 
+    /** The engine's exit code for "start again" (the menu switched mods, relaunch): no error. */
+    static final int RESTART = 75;
+
     private static GameActivity current;
+    /** This process has run the game: the engine starts once in a process. */
+    private static boolean started;
     private FpsPad pad;
     private boolean nativeReady;
     private WifiManager.MulticastLock lan;
@@ -100,6 +107,7 @@ public class GameActivity extends SDLActivity {
 
     @Override
     protected void onCreate(Bundle state) {
+        if (started) nativeLeave();
         current = this;
         File files = getExternalFilesDir(null);
         File game = SetupActivity.gameDir(this);
@@ -115,7 +123,8 @@ public class GameActivity extends SDLActivity {
             // graphics: texture size (the phone's GPU has no DXT textures: they are unpacked on load) and
             // the size the frame is drawn at before it is scaled to the screen
             Os.setenv("BF2142_TEXTURE_SKIP", Integer.toString(Graphics.textureSkip(settings.graphics)), true);
-            Os.setenv("BF2142_RENDER_SCALE", Graphics.renderScale(settings.graphics, settings.renderScale), true);
+            Os.setenv("BF2142_RENDER_SCALE", Graphics.renderScale(settings.graphics, settings.renderScale, screenLines()), true);
+            Os.setenv("BF2142_ULTRA_LOW", settings.graphics == Graphics.ULTRA_LOW ? "1" : "0", true);
             Os.setenv("BF2142_FPS_CAP", Integer.toString(settings.fpsCap), true);
             // online play: the account service (the engine's own default is OpenSpy)
             Os.setenv("BF2142_ONLINE_PROVIDER", settings.online == Settings.ONLINE_NOVGAMES ? "novgames" : "openspy", true);
@@ -135,9 +144,12 @@ public class GameActivity extends SDLActivity {
         }
         super.onCreate(state);
         if (mBrokenLibraries || mLayout == null) return;
-        nativeSetup(SetupActivity.engineDir(this).getAbsolutePath(), new File(files, "openbf2142.log").getAbsolutePath());
+        nativeSetup(game.getAbsolutePath(), SetupActivity.engineDir(this).getAbsolutePath(),
+                new File(files, "openbf2142.log").getAbsolutePath());
+        started = true;
         nativeReady = true;
-        logStart();
+        logJavaCrashes();
+        logStart(settings, pickRefreshRate(settings.fpsCap));
         try {
             // LAN games are found by broadcast; Wi-Fi drivers drop those without this lock
             WifiManager wifi = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
@@ -148,7 +160,51 @@ public class GameActivity extends SDLActivity {
         }
         pad = new FpsPad(this);
         mLayout.addView(pad, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (settings.showFps) addRate();
         ui.post(poll);
+    }
+
+    /** The lines of the screen in landscape (the frame is drawn at a part of them). */
+    private int screenLines() {
+        android.util.DisplayMetrics m = new android.util.DisplayMetrics();
+        getWindowManager().getDefaultDisplay().getRealMetrics(m);
+        return Math.min(m.widthPixels, m.heightPixels);
+    }
+
+    /** The screen's refresh rate for the frame limit: a multiple of it where the screen has one, for even frames.
+     *  Returns the line for the log. */
+    private String pickRefreshRate(int cap) {
+        try {
+            android.view.Display display = getWindowManager().getDefaultDisplay();
+            android.view.Display.Mode now = display.getMode();
+            android.view.Display.Mode best = null;
+            StringBuilder rates = new StringBuilder();
+            for (android.view.Display.Mode m : display.getSupportedModes()) {
+                if (m.getPhysicalWidth() != now.getPhysicalWidth() || m.getPhysicalHeight() != now.getPhysicalHeight()) continue;
+                rates.append(rates.length() > 0 ? "/" : "").append(Math.round(m.getRefreshRate()));
+                if (best == null || betterMode(m.getRefreshRate(), best.getRefreshRate(), cap)) best = m;
+            }
+            String text = "screen " + now.getPhysicalWidth() + "x" + now.getPhysicalHeight() + " at " + Math.round(now.getRefreshRate())
+                    + " Hz (modes " + rates + " Hz), frame limit " + (cap > 0 ? cap + " fps" : "off");
+            if (best == null) return text;
+            android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.preferredDisplayModeId = best.getModeId();
+            getWindow().setAttributes(lp);
+            return text + ", asked for " + Math.round(best.getRefreshRate()) + " Hz";
+        } catch (Throwable t) {
+            return "screen mode not set (" + t + ")";
+        }
+    }
+
+    private static boolean betterMode(float hz, float bestHz, int cap) {
+        if (cap <= 0) return hz > bestHz;
+        boolean fits = hz + 0.5f >= cap, bestFits = bestHz + 0.5f >= cap;
+        if (fits != bestFits) return fits;
+        if (!fits) return hz > bestHz;                      // none is fast enough: the fastest
+        boolean multiple = Math.abs(hz / cap - Math.round(hz / cap)) < 0.03f;
+        boolean bestMultiple = Math.abs(bestHz / cap - Math.round(bestHz / cap)) < 0.03f;
+        if (multiple != bestMultiple) return multiple;
+        return hz < bestHz;
     }
 
     /** A line in the game's log (touch controls, the launcher's settings). */
@@ -161,29 +217,30 @@ public class GameActivity extends SDLActivity {
 
     /** The build, the phone's memory and how the previous run ended: Android ends a game that outgrows
      *  memory without a crash report, the next start can still name it. */
-    private void logStart() {
+    private void logStart(Settings s, String screen) {
         try {
             android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
             android.app.ActivityManager.MemoryInfo mem = new android.app.ActivityManager.MemoryInfo();
             am.getMemoryInfo(mem);
-            Settings s = Settings.load(this);
-            nativeLog("[android] build " + SetupActivity.buildName(this) + ", Android " + android.os.Build.VERSION.RELEASE
+            nativeLog("[android] build OpenBF2142 " + SetupActivity.buildName(this) + ", Android " + android.os.Build.VERSION.RELEASE
                     + ", " + android.os.Build.MODEL + ", RAM " + (mem.totalMem >> 20) + " MB (" + (mem.availMem >> 20)
                     + " MB free), graphics " + Graphics.NAMES[s.graphics] + ", bots " + s.bots + " skill " + s.botSkill
                     + "%, mod " + SetupActivity.mod(SetupActivity.gameDir(this)) + ", online " + Settings.ONLINE_NAMES[s.online]);
-            nativeLog("[android] device: " + SetupActivity.deviceSummary(this) + ", frame limit "
-                    + (s.fpsCap > 0 ? s.fpsCap + " fps" : "off"));
+            nativeLog("[android] mod " + SetupActivity.mod(SetupActivity.gameDir(this)));
+            nativeLog("[android] device: " + SetupActivity.deviceSummary(this) + ", " + screen);
             if (android.os.Build.VERSION.SDK_INT >= 30) {
                 List<android.app.ApplicationExitInfo> exits = am.getHistoricalProcessExitReasons(null, 0, 1);
                 if (!exits.isEmpty()) {
                     android.app.ApplicationExitInfo e = exits.get(0);
                     // for "killed by a signal" the status is the signal: 9 (SIGKILL) is Android ending the game
                     // from outside (usually memory), 11 or 6 a crash
-                    nativeLog("[android] previous run ended " + new java.util.Date(e.getTimestamp()) + ": " + exitReason(e.getReason())
+                    boolean failed = e.getReason() == 1 && e.getStatus() != 0 && e.getStatus() != RESTART;
+                    nativeLog("[android] previous run ended " + new java.util.Date(e.getTimestamp()) + ": "
+                            + (failed ? "the game stopped with an error" : exitReason(e.getReason()))
                             + (e.getReason() == 2 ? " " + e.getStatus() : "")
                             + (e.getDescription() != null ? " (" + e.getDescription() + ")" : "")
                             + ", memory then " + (e.getPss() >> 10) + " MB PSS / " + (e.getRss() >> 10) + " MB resident");
-                    if (e.getReason() != 1 && e.getReason() != 10) keepCrashLog(e.getTimestamp());
+                    if (failed || e.getReason() != 1 && e.getReason() != 10) keepCrashLog(e.getTimestamp());
                 }
             }
         } catch (Throwable ignored) {
@@ -214,6 +271,20 @@ public class GameActivity extends SDLActivity {
             java.util.Arrays.sort(crashes);
             for (int i = 0; i < crashes.length - 3; i++) crashes[i].delete();
         }
+    }
+
+    /** An error in the app's own Java code goes to the log before Android ends the game. */
+    private static void logJavaCrashes() {
+        final Thread.UncaughtExceptionHandler android = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
+            try {
+                java.io.StringWriter text = new java.io.StringWriter();
+                error.printStackTrace(new java.io.PrintWriter(text));
+                nativeLog("[crash] Java, thread " + thread.getName() + ": " + text);
+            } catch (Throwable ignored) {
+            }
+            if (android != null) android.uncaughtException(thread, error);
+        });
     }
 
     private static String exitReason(int reason) {
@@ -262,9 +333,9 @@ public class GameActivity extends SDLActivity {
             float x = e.values[0], y = e.values[1];
             float sx, sy;
             switch (getWindowManager().getDefaultDisplay().getRotation()) {
-                case android.view.Surface.ROTATION_90: sx = y; sy = -x; break;
+                case android.view.Surface.ROTATION_90: sx = -y; sy = x; break;
                 case android.view.Surface.ROTATION_180: sx = -x; sy = -y; break;
-                case android.view.Surface.ROTATION_270: sx = -y; sy = x; break;
+                case android.view.Surface.ROTATION_270: sx = y; sy = -x; break;
                 default: sx = x; sy = y; break;
             }
             // a little dead zone against the sensor's noise when the phone is held still
@@ -321,10 +392,42 @@ public class GameActivity extends SDLActivity {
             pad.setHeight(states[5]);
             pad.setState(states[0], states[1], states[2], states[3]);
             pad.setPlaying(inGame != 0);
+            if (rate != null) showRate((states[2] >>> 16) & 0xffff);
             keyboardPoll();
             ui.postDelayed(this, 50);
         }
     };
+
+    // the launcher's "Show the frame rate": the engine's frame counter over a second (it stands still in the
+    // menus: nothing is shown there), with the battery's temperature
+    private android.widget.TextView rate;
+    private long rateAt;
+    private int rateFrames;
+
+    private void addRate() {
+        rate = new android.widget.TextView(this);
+        rate.setTextColor(0xffffffff);
+        rate.setTextSize(12);
+        rate.setShadowLayer(3, 1, 1, 0xff000000);
+        android.widget.RelativeLayout.LayoutParams at = new android.widget.RelativeLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        at.addRule(android.widget.RelativeLayout.CENTER_HORIZONTAL);
+        mLayout.addView(rate, at);
+    }
+
+    private void showRate(int frames) {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (rateAt != 0 && now - rateAt < 1000) return;
+        if (rateAt != 0) {
+            int fps = Math.round(((frames - rateFrames) & 0xffff) * 1000f / (now - rateAt));
+            android.content.Intent battery = registerReceiver(null,
+                    new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
+            int tenths = battery != null ? battery.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0) : 0;
+            rate.setText(fps == 0 ? "" : tenths > 0 ? fps + " fps   " + tenths / 10 + " \u00b0C" : fps + " fps");
+        }
+        rateAt = now;
+        rateFrames = frames;
+    }
 
     @Override
     protected void onDestroy() {
@@ -348,7 +451,14 @@ public class GameActivity extends SDLActivity {
             else if (event.getAction() == KeyEvent.ACTION_UP) onNativeKeyUp(KeyEvent.KEYCODE_ESCAPE);
             return true;
         }
-        if (pad != null && event.getDevice() != null && !event.getDevice().isVirtual()) pad.peripheralUsed();
+        if (pad != null && event.getDevice() != null && !event.getDevice().isVirtual()) {
+            // the phone's own buttons (volume, a fingerprint reader) are key devices too: only a keyboard's keys
+            // hide the touch controls
+            if (!event.isSystem() && event.getDevice().getKeyboardType() == android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC)
+                pad.peripheralUsed("key " + event.getKeyCode(), event.getDevice());
+            // a gunship pilot's LEVEL on a keyboard
+            if (nativeReady && event.getKeyCode() == KeyEvent.KEYCODE_H && pad.hoverKey(event)) return true;
+        }
         return super.dispatchKeyEvent(event);
     }
 
@@ -363,9 +473,11 @@ public class GameActivity extends SDLActivity {
                 int action = event.getActionMasked();
                 if (action == android.view.MotionEvent.ACTION_BUTTON_PRESS
                         || action == android.view.MotionEvent.ACTION_BUTTON_RELEASE) {
+                    if (pad != null && event.getActionButton() == android.view.MotionEvent.BUTTON_TERTIARY
+                            && pad.lookButton(action == android.view.MotionEvent.ACTION_BUTTON_PRESS)) return true;
                     onNativeMouse(event.getButtonState(), action == android.view.MotionEvent.ACTION_BUTTON_PRESS
                             ? android.view.MotionEvent.ACTION_DOWN : android.view.MotionEvent.ACTION_UP, 0, 0, true);
-                    if (pad != null) pad.peripheralUsed();
+                    if (pad != null) pad.peripheralUsed("a mouse button", event.getDevice());
                     return true;
                 }
                 return super.onCapturedPointerEvent(event);
@@ -381,7 +493,8 @@ public class GameActivity extends SDLActivity {
                 && event.getActionMasked() == android.view.MotionEvent.ACTION_MOVE) {
             return pad.gamepadMotion(event);
         }
-        if (pad != null && event.isFromSource(android.view.InputDevice.SOURCE_MOUSE)) pad.peripheralUsed();
+        if (pad != null && event.isFromSource(android.view.InputDevice.SOURCE_MOUSE))
+            pad.peripheralUsed("a mouse", event.getDevice());
         return super.dispatchGenericMotionEvent(event);
     }
 

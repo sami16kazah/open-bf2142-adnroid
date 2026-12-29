@@ -9,7 +9,8 @@ body:
         `Android/data/io.github.sami16kazah.openbf2142/files/openbf2142.log`
         (the run before is `openbf2142.prev.log`; a crash keeps `openbf2142.crash-<date>-<time>.log`).
         Copy it with a file manager or over USB and attach it below. It holds no personal data beyond the phone
-        model and the player name you chose.
+        model and the names of players and servers. After a crash the launcher can also send the log by itself, with those
+        names taken out; it then shows a code, which you can write below instead of attaching the file.
   - type: dropdown
     id: kind
     attributes:
@@ -50,6 +51,7 @@ body:
     attributes:
       label: Graphics setting
       options:
+        - Ultra low
         - Very low
         - Low
         - Medium

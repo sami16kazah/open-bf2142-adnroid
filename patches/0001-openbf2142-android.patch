@@ -1,30 +1,3 @@
-diff --git a/1 b/1
-new file mode 100644
-index 0000000..3782fe1
---- /dev/null
-+++ b/1
-@@ -0,0 +1,21 @@
-+SND-INF: Max number of voices: 128
-+SND-INF: EAX3.0 available: no
-+SND-INF: Sound 3D provider: "Software Audio + EAX" (OpenAL Soft)
-+SND-INF:   EAX version: 0
-+SND-WRN: Reverb preset file Sound/Ambient/City.eax not found.
-+SND-ERR: Failed to open/parse objects/effects/sounds/vehicle_bow_wash.wav.
-+SND-ERR: Failed to open/parse objects/weapons/handheld/ushgr_m67/sounds/m67_throw_big.wav.
-+SND-ERR: Failed to open/parse objects/weapons/handheld/ushgr_m67/sounds/m67_throw_complete.wav.
-+SND-ERR: Failed to open/parse objects/weapons/handheld/ushgr_m67/sounds/m67_throw_small.wav.
-+SND-ERR: Failed to open/parse sound/english/comcentral/filter/auto_titan_bb_missilelaunchcountdown.ogg.
-+SND-ERR: Failed to open/parse sound/english/comcentral/filter/auto_titan_bb_missilelaunchcountdown_10sec.ogg.
-+SND-ERR: Failed to open/parse sound/english/comcentral/filter/auto_titan_bb_missilelaunchcountdown_120sec.ogg.
-+SND-ERR: Failed to open/parse sound/english/comcentral/filter/auto_titan_bb_missilelaunchcountdown_30sec.ogg.
-+SND-ERR: Failed to open/parse sound/english/comcentral/filter/auto_titan_bb_missilelaunchcountdown_60sec.ogg.
-+SND-ERR: Failed to open/parse sound/russian/comcentral/filter/auto_titan_bb_missilelaunchcountdown.ogg.
-+SND-ERR: Failed to open/parse sound/russian/comcentral/filter/auto_titan_bb_missilelaunchcountdown_10sec.ogg.
-+SND-ERR: Failed to open/parse sound/russian/comcentral/filter/auto_titan_bb_missilelaunchcountdown_120sec.ogg.
-+SND-ERR: Failed to open/parse sound/russian/comcentral/filter/auto_titan_bb_missilelaunchcountdown_30sec.ogg.
-+SND-ERR: Failed to open/parse sound/russian/comcentral/filter/auto_titan_bb_missilelaunchcountdown_60sec.ogg.
-+SND-DBG: stats: playing 18 virtual 0 pending 0 sounds 99 samples 18 sources 25 files 2049 static 26950 KiB
-+SND-DBG: stats: playing 18 virtual 0 pending 0 sounds 99 samples 18 sources 25 files 2049 static 26950 KiB
 diff --git a/CMakeLists.txt b/CMakeLists.txt
 index ae8a750..ee9ca5d 100644
 --- a/CMakeLists.txt
@@ -98,7 +71,7 @@ index 91d269b..6f0941e 100644
  		m_world.setAiSpawnTest({});
  	}
 diff --git a/src/Game/GameWorld.cpp b/src/Game/GameWorld.cpp
-index de168c0..e68ea7f 100644
+index de168c0..3881a88 100644
 --- a/src/Game/GameWorld.cpp
 +++ b/src/Game/GameWorld.cpp
 @@ -1,3 +1,4 @@
@@ -106,7 +79,40 @@ index de168c0..e68ea7f 100644
  #include "GameWorld.h"
  #include "TickProf.h"
  #include "KitUnlocks.h"
-@@ -5546,7 +5547,7 @@ int GameWorld::addPlayer(const std::string& name, int team, bool ai)
+@@ -13,6 +14,7 @@
+ 
+ #include <sstream>
+ #include <algorithm>
++#include <cassert>
+ #include <functional>
+ #include <chrono>
+ #include <cmath>
+@@ -2300,7 +2302,8 @@ std::vector<GameWorld::VehicleInfo> GameWorld::mapObjects() const
+ 		if (!object || !object->objectTemplate()) {
+ 			return;
+ 		}
+-		for (const Body& body : m_bodies) {
++		for (const Body* found = findBody(id); found; found = nullptr) { // [OpenBF2142 port] was a scan of all bodies
++			const Body& body = *found;
+ 			if (body.object == id && body.vehicle) {
+ 				return; // in vehicleList
+ 			}
+@@ -2501,12 +2504,8 @@ int GameWorld::empLevel(uint32_t vehicle) const
+ 			}
+ 		}
+ 	}
+-	for (const Body& body : m_bodies) {
+-		if (body.object == vehicle) {
+-			return static_cast<int>(std::ceil(body.empLevel)); // 0x00652a00
+-		}
+-	}
+-	return 0;
++	const Body* const body = findBody(vehicle);
++	return body ? static_cast<int>(std::ceil(body->empLevel)) : 0; // 0x00652a00
+ }
+ 
+ // A shock that reaches downed soldiers (damageMandownSoldiers): one with
+@@ -5546,7 +5545,7 @@ int GameWorld::addPlayer(const std::string& name, int team, bool ai)
  	player->ai = ai;
  	// Every human owns every unlock; only the chosen ones (none until the kit or customise screen
  	// picks some) replace the kit's items, while the owned replaceWithoutEquip ones apply anyway.
@@ -115,7 +121,17 @@ index de168c0..e68ea7f 100644
  	player->unlockChosen = !ai;
  	player->created = m_playersMade++;
  	if (!ai) {
-@@ -6954,6 +6955,17 @@ void GameWorld::setOwnedUnlocks(int id, std::vector<std::string> containers)
+@@ -5772,7 +5771,8 @@ bool GameWorld::playerInfo(int id, PlayerInfo& info) const
+ 	info.aimPitch = std::clamp(player->input.aimPitch + player->aimKickPitch, -89.0f, 89.0f);
+ 	if (player->alive && player->vehicle) {
+ 		// Aboard: the vehicle's place and heading.
+-		for (const Body& body : m_bodies) {
++		for (const Body* found = findBody(player->vehicle); found; found = nullptr) { // [OpenBF2142 port] was a scan of all bodies
++			const Body& body = *found;
+ 			if (body.object == player->vehicle) {
+ 				info.position = body.body.position;
+ 				info.yaw = body.body.rotation.yawPitchRoll().x;
+@@ -6954,6 +6954,17 @@ void GameWorld::setOwnedUnlocks(int id, std::vector<std::string> containers)
  	}
  }
  
@@ -133,7 +149,7 @@ index de168c0..e68ea7f 100644
  std::vector<std::string> GameWorld::unlocksOf(int id, bool owned) const
  {
  	const Player* player = findPlayer(id);
-@@ -6968,7 +6980,7 @@ void GameWorld::setUnlocks(int id, std::vector<std::string> containers, bool all
+@@ -6968,7 +6979,7 @@ void GameWorld::setUnlocks(int id, std::vector<std::string> containers, bool all
  			player->allUnlocked = all;
  		} else {
  			// A human owns everything; a selection (all false) is what applies.
@@ -142,7 +158,7 @@ index de168c0..e68ea7f 100644
  			player->unlockChosen = !all;
  		}
  	}
-@@ -7825,6 +7837,15 @@ world::Object* GameWorld::spawnSoldier(Player& player)
+@@ -7825,6 +7836,15 @@ world::Object* GameWorld::spawnSoldier(Player& player)
  		player.spawnRequested = false;
  		return nullptr;
  	}
@@ -158,7 +174,7 @@ index de168c0..e68ea7f 100644
  	if ((!withSquad && !mobile && choices.empty()) || !soldier) {
  		return nullptr;
  	}
-@@ -11062,10 +11083,9 @@ bool GameWorld::partBone(uint32_t object, const std::string& part, anim::Matrix&
+@@ -11062,10 +11082,9 @@ bool GameWorld::partBone(uint32_t object, const std::string& part, anim::Matrix&
  	if (!m_bonedObjects.count(object)) {
  		return false;
  	}
@@ -172,29 +188,123 @@ index de168c0..e68ea7f 100644
  		// The skeleton's bones (0x0063d2f0's 0x008b8880), then each bone
  		// part's local matrix from its bone's record (0x0063d470: instance
  		// +4, 0x48 bytes a bone, the bone's local matrix; the shipped bundle
-@@ -12194,9 +12214,18 @@ float GameWorld::objectRadius(uint32_t object) const
+@@ -11115,7 +11134,8 @@ bool GameWorld::partTransforms(uint32_t object, std::vector<anim::Matrix>& parts
+ 	// the render object's parts 1.. take the zero matrix (0x006ae320), the
+ 	// first stays where it is.
+ 	if (m_hiddenChildren.count(object)) {
+-		for (const Body& body : m_bodies) {
++		for (const Body* found = findBody(object); found; found = nullptr) { // [OpenBF2142 port] was a scan of all bodies
++			const Body& body = *found;
+ 			if (body.object == object && body.hideChildren && body.wreckTime >= 0) {
+ 				for (size_t i = 1; i < parts.size(); ++i) {
+ 					parts[i] = {};
+@@ -12121,17 +12141,14 @@ const physics::CollisionWorld* GameWorld::projectileCollision(uint32_t object) c
+ 	if (object == 0) {
+ 		return &m_projectileCollision;
+ 	}
+-	for (const Body& body : m_bodies) {
+-		if (body.object == object) {
+-			return body.projectileMesh.get();
+-		}
+-	}
+-	return nullptr;
++	const Body* const body = findBody(object);
++	return body ? body->projectileMesh.get() : nullptr;
+ }
  
- GameWorld::Body* GameWorld::findBody(uint32_t object)
+ bool GameWorld::walkCycle(uint32_t vehicle, float& length, float& time) const
+ {
+-	for (const Body& body : m_bodies) {
++	for (const Body* found = findBody(vehicle); found; found = nullptr) { // [OpenBF2142 port] was a scan of all bodies
++		const Body& body = *found;
+ 		if (body.object == vehicle && body.animation) {
+ 			body.animation->walkCycle(length, time);
+ 			return true;
+@@ -12184,22 +12201,74 @@ bool GameWorld::objectBox(uint32_t object, physics::Vec3& low, physics::Vec3& hi
+ 
+ float GameWorld::objectRadius(uint32_t object) const
+ {
+-	for (const Body& body : m_bodies) {
+-		if (body.object == object) {
+-			return body.objectRadius;
++	const Body* const body = findBody(object);
++	return body ? body->objectRadius : 0;
++}
++
++GameWorld::Body* GameWorld::findBody(uint32_t object)
++{
++	if (m_bodyIndexStale) {
++		m_bodyIndex.clear();
++		for (size_t i = 0; i < m_bodies.size(); ++i) {
++			m_bodyIndex.emplace(m_bodies[i].object, i); // the first of an object's, as the scan was
+ 		}
++		m_bodyIndexStale = false;
+ 	}
+-	return 0;
++	const auto known = m_bodyIndex.find(object);
++#ifndef NDEBUG
++	const auto scanned = std::find_if(m_bodies.begin(), m_bodies.end(), [object](const Body& b) { return b.object == object; });
++	assert(scanned == m_bodies.end() ? known == m_bodyIndex.end()
++		: known != m_bodyIndex.end() && known->second == static_cast<size_t>(scanned - m_bodies.begin()));
++#endif
++	return known == m_bodyIndex.end() ? nullptr : &m_bodies[known->second];
+ }
+ 
+-GameWorld::Body* GameWorld::findBody(uint32_t object)
++void GameWorld::changingObjects(std::vector<uint32_t>& ids) const
  {
 -	for (Body& body : m_bodies) {
 -		if (body.object == object) {
 -			return &body;
-+	// [OpenBF2142 port] the index's entry when it still holds the object, else the scan (which notes it)
-+	if (const auto known = m_bodyIndex.find(object);
-+		known != m_bodyIndex.end() && known->second < m_bodies.size() && m_bodies[known->second].object == object) {
-+		return &m_bodies[known->second];
-+	}
-+	for (size_t i = 0; i < m_bodies.size(); ++i) {
-+		if (m_bodies[i].object == object) {
-+			if (m_bodyIndex.size() > 4 * m_bodies.size() + 64) {
-+				m_bodyIndex.clear(); // ids of bodies long gone
-+			}
-+			m_bodyIndex[object] = i;
-+			return &m_bodies[i];
++	const auto add = [&ids](uint32_t object) {
++		if (object != 0) {
++			ids.push_back(object);
  		}
++	};
++	const auto addAll = [&add](const auto& things) {
++		for (const auto& thing : things) {
++			add(thing.object);
++		}
++	};
++	addAll(m_bodies);
++	addAll(m_spinners);
++	addAll(m_titans);
++	addAll(m_pods);
++	addAll(m_silos);
++	addAll(m_parachutes);
++	addAll(m_drones);
++	addAll(m_objectAnimations);
++	addAll(m_brokenProps);
++	addAll(m_droppedKits);
++	addAll(m_remoteBodies);
++	for (const Corpse& corpse : m_corpses) {
++		add(corpse.object);
++		add(corpse.kit.object);
  	}
- 	return nullptr;
-@@ -12217,10 +12246,8 @@ std::vector<uint32_t> GameWorld::vehicleObjects() const
+-	return nullptr;
++	for (const auto& player : m_players) {
++		if (player) {
++			add(player->object);
++			add(player->weaponObject);
++			add(player->kitObject);
++		}
++	}
++	for (const auto& [soldier, remote] : m_remoteSoldiers) {
++		add(soldier);
++		add(remote.weaponObject);
++	}
++	for (const auto& [soldier, kit] : m_wornKits) {
++		add(soldier);
++		add(kit);
++	}
++	for (const std::set<uint32_t>* set : {&m_bonedObjects, &m_hiddenChildren, &m_remoteDroppedKits}) {
++		ids.insert(ids.end(), set->begin(), set->end());
++	}
++	ids.insert(ids.end(), m_flagObjects.begin(), m_flagObjects.end());
+ }
+ 
+ std::vector<uint32_t> GameWorld::vehicleObjects() const
+@@ -12217,10 +12286,8 @@ std::vector<uint32_t> GameWorld::vehicleObjects() const
  
  const Vehicle* GameWorld::vehicle(uint32_t object) const
  {
@@ -207,7 +317,7 @@ index de168c0..e68ea7f 100644
  	}
  	for (const Spinner& spinner : m_spinners) {
  		if (spinner.object == object) {
-@@ -12250,6 +12277,85 @@ const FireArm* GameWorld::playerWeapon(int id) const
+@@ -12250,6 +12317,85 @@ const FireArm* GameWorld::playerWeapon(int id) const
  	return player && player->alive ? player->weapon.get() : nullptr;
  }
  
@@ -293,7 +403,7 @@ index de168c0..e68ea7f 100644
  bool GameWorld::partPose(uint32_t object, const std::string& part, world::Vec3& offset, world::Vec3& rotation, int preferredSeat) const
  {
  	// "<bundle>/<part>" (LevelRenderer): the seat whose yaw bundle that is
-@@ -12295,10 +12401,9 @@ bool GameWorld::partPose(uint32_t object, const std::string& part, world::Vec3&
+@@ -12295,10 +12441,9 @@ bool GameWorld::partPose(uint32_t object, const std::string& part, world::Vec3&
  		return false;
  	}
  	// A gunner's bundles: the yaw one turns, the pitch one tilts (down positive).
@@ -307,8 +417,125 @@ index de168c0..e68ea7f 100644
  		const auto known = m_layouts.find(m_objects.find(object)->objectTemplate()->name());
  		// A seat's camera turned by the mouse, about its pivot.
  		for (size_t n = 0; known != m_layouts.end() && n <= known->second.seats.size(); ++n) {
+@@ -12899,7 +13044,8 @@ std::vector<GameWorld::SeatLayout> GameWorld::vehicleSeats(uint32_t object)
+ 
+ int GameWorld::seatWeaponIndex(uint32_t vehicle, int seat, int group) const
+ {
+-	for (const Body& body : m_bodies) {
++	for (const Body* found = findBody(vehicle); found; found = nullptr) { // [OpenBF2142 port] was a scan of all bodies
++		const Body& body = *found;
+ 		if (body.object == vehicle && seat >= 0 && static_cast<size_t>(seat) < body.guns.size() && group >= 0 && group < 3) {
+ 			return body.guns[static_cast<size_t>(seat)].active[group];
+ 		}
+@@ -12968,22 +13114,14 @@ const FireArm* GameWorld::seatFireArm(uint32_t vehicle, int seat, int index) con
+ 
+ float GameWorld::shieldRadius(uint32_t vehicle) const
+ {
+-	for (const Body& body : m_bodies) {
+-		if (body.object == vehicle) {
+-			return body.shieldLeft > 0 ? body.shieldRadius : 0.0f;
+-		}
+-	}
+-	return 0;
++	const Body* const body = findBody(vehicle);
++	return body && body->shieldLeft > 0 ? body->shieldRadius : 0.0f;
+ }
+ 
+ std::vector<int> GameWorld::vehicleOccupants(uint32_t object) const
+ {
+-	for (const Body& body : m_bodies) {
+-		if (body.object == object) {
+-			return body.occupants;
+-		}
+-	}
+-	return {};
++	const Body* const body = findBody(object);
++	return body ? body->occupants : std::vector<int> {};
+ }
+ 
+ float GameWorld::animationDurationFor(uint32_t object) const
+@@ -13009,7 +13147,8 @@ float GameWorld::animationDurationFor(uint32_t object) const
+ bool GameWorld::gunAim(uint32_t vehicle, int seat, float& yaw, float& pitch) const
+ {
+ 	static const std::vector<SeatLayout::PitchPart> kNoParts;
+-	for (const Body& body : m_bodies) {
++	for (const Body* found = findBody(vehicle); found; found = nullptr) { // [OpenBF2142 port] was a scan of all bodies
++		const Body& body = *found;
+ 		if (body.object == vehicle && seat >= 0 && static_cast<size_t>(seat) < body.guns.size()
+ 			&& body.guns[static_cast<size_t>(seat)].weapon) {
+ 			const auto known = m_layouts.find(m_objects.find(vehicle)->objectTemplate()->name());
+@@ -13044,7 +13183,8 @@ bool GameWorld::seatYaw(uint32_t vehicle, int seat, float& yaw) const
+ 		|| known->second.seats[static_cast<size_t>(seat)].yawBundle.empty()) {
+ 		return false;
+ 	}
+-	for (const Body& body : m_bodies) {
++	for (const Body* found = findBody(vehicle); found; found = nullptr) { // [OpenBF2142 port] was a scan of all bodies
++		const Body& body = *found;
+ 		if (body.object == vehicle) {
+ 			if (static_cast<size_t>(seat) >= body.guns.size()) {
+ 				return false;
+@@ -13954,7 +14094,8 @@ void GameWorld::stepVehicleAbility(Player& player, float seconds)
+ 
+ const FireArm* GameWorld::gun(uint32_t vehicle, int seat) const
+ {
+-	for (const Body& body : m_bodies) {
++	for (const Body* found = findBody(vehicle); found; found = nullptr) { // [OpenBF2142 port] was a scan of all bodies
++		const Body& body = *found;
+ 		if (body.object == vehicle && seat >= 0 && static_cast<size_t>(seat) < body.guns.size()) {
+ 			return body.guns[static_cast<size_t>(seat)].weapon.get();
+ 		}
+@@ -15189,18 +15330,15 @@ bool GameWorld::seatAims(const Body& body, int seat) const
+ 
+ bool GameWorld::seatTurnsGun(uint32_t vehicle, int seat) const
+ {
+-	for (const Body& body : m_bodies) {
+-		if (body.object == vehicle) {
+-			return seat >= 0 && static_cast<size_t>(seat) < body.guns.size() && body.guns[static_cast<size_t>(seat)].weapon
+-				&& seatAims(body, seat);
+-		}
+-	}
+-	return false;
++	const Body* const body = findBody(vehicle);
++	return body && seat >= 0 && static_cast<size_t>(seat) < body->guns.size() && body->guns[static_cast<size_t>(seat)].weapon
++		&& seatAims(*body, seat);
+ }
+ 
+ bool GameWorld::vehicleStamina(uint32_t vehicle, float& stamina, bool& sprinting) const
+ {
+-	for (const Body& body : m_bodies) {
++	for (const Body* found = findBody(vehicle); found; found = nullptr) { // [OpenBF2142 port] was a scan of all bodies
++		const Body& body = *found;
+ 		if (body.object == vehicle && body.vehicle) {
+ 			stamina = body.vehicle->sprint().stamina();
+ 			sprinting = body.vehicle->sprint().sprinting();
+@@ -16010,6 +16148,7 @@ void GameWorld::addBodies()
+ 			}
+ 		}
+ 		m_bodies.push_back(std::move(body));
++		bodiesChanged();
+ 	}
+ 	if (!supplied.empty()) {
+ 		addStaticSupplies(supplied);
+@@ -16383,7 +16522,8 @@ void GameWorld::stepObjectAnimation(Body& b, float seconds)
+ 
+ std::vector<std::string> GameWorld::objectAnimation(uint32_t object) const
+ {
+-	for (const Body& b : m_bodies) {
++	for (const Body* found = findBody(object); found; found = nullptr) { // [OpenBF2142 port] was a scan of all bodies
++		const Body& b = *found;
+ 		if (b.object == object && b.animation) {
+ 			return b.animation->playing();
+ 		}
+@@ -16530,6 +16670,7 @@ void GameWorld::stepPhysicsMove(float seconds)
+ 		world::Object* object = m_objects.find(it->object);
+ 		if (!object) {
+ 			it = m_bodies.erase(it);
++			bodiesChanged();
+ 			continue;
+ 		}
+ 		if (it->fixed) {
 diff --git a/src/Game/GameWorld.h b/src/Game/GameWorld.h
-index d0ee08d..6925d44 100644
+index d0ee08d..435ff90 100644
 --- a/src/Game/GameWorld.h
 +++ b/src/Game/GameWorld.h
 @@ -223,6 +223,9 @@ struct ControlPoint {
@@ -321,7 +548,7 @@ index d0ee08d..6925d44 100644
  class GameWorld {
  public:
  	GameWorld(world::ObjectTemplateManager& templates, world::ObjectManager& objects, uint32_t seed = 0x759dc150);
-@@ -1647,6 +1650,41 @@ public:
+@@ -1647,6 +1650,45 @@ public:
  	// an offset and yaw/pitch/roll in degrees before the part's own
  	// placement; false for parts the game does not move.
  	bool partPose(uint32_t object, const std::string& part, world::Vec3& offset, world::Vec3& rotation, int preferredSeat = -1) const;
@@ -335,6 +562,10 @@ index d0ee08d..6925d44 100644
 +	// [OpenBF2142 port] For the drawing: each frame, 1 mayPoseParts, 2 bone-posed now, 4 a vehicle state; and
 +	// once per part while those stay: whether partPose may answer for it (`pose`: the name it is asked with).
 +	int partsPosedFlags(uint32_t object) const;
++	// [OpenBF2142 port] the objects whose parts, geometry or look the game may change while they stay where they
++	// are: what partPose, partBone, partTransforms, titanPartLook, vehicleWreckLook, propGeometry, kitGeometry and
++	// isDroppedKit answer for. The renderer asks them about these only (LevelRenderer::syncObjects). Ids may repeat.
++	void changingObjects(std::vector<uint32_t>& ids) const;
 +	bool partMayMove(uint32_t object, const std::string& pose) const;
 +	struct CiHash {
 +		size_t operator()(const std::string& s) const
@@ -363,16 +594,30 @@ index d0ee08d..6925d44 100644
  	// A vehicle's seats and entry points, from its template tree: each
  	// PlayerControlObject with seatInformation is a seat (the root first:
  	// the driver), with its exit (setSoldierExitLocation), and the gun its
-@@ -3698,6 +3736,9 @@ private:
+@@ -3698,6 +3740,11 @@ private:
  	std::function<void(const BlastRayTrace&)> m_blastRayTraceSink;
  	std::vector<uint32_t> m_checked; // object ids already considered for a body (sorted)
  	std::vector<Body> m_bodies;
-+	// [OpenBF2142 port] where an object's body was last found in m_bodies (findBody checks the entry and falls
-+	// back to the scan): the drawing asks for vehicles' parts many times a frame. Not in the original.
++	// [OpenBF2142 port] each object's (first) body in m_bodies, kept exact: findBody is asked for every object the
++	// renderer draws, most of which have none, and looked through all bodies for those. Not in the original.
 +	mutable std::unordered_map<uint32_t, size_t> m_bodyIndex;
++	mutable bool m_bodyIndexStale = true;
++	void bodiesChanged() { m_bodyIndexStale = true; } // after every change of m_bodies' order or objects
  	// A static root whose RotationalBundle turns by itself (the commander assets' dishes): the parts' state alone, no body.
  	struct Spinner {
  		uint32_t object = 0;
+diff --git a/src/Game/Parachutes.cpp b/src/Game/Parachutes.cpp
+index 02783d4..f2b6daf 100644
+--- a/src/Game/Parachutes.cpp
++++ b/src/Game/Parachutes.cpp
+@@ -541,6 +541,7 @@ void GameWorld::putOutOfCollision(uint32_t object)
+ 		o->setHidden(true);
+ 	}
+ 	m_bodies.erase(std::remove_if(m_bodies.begin(), m_bodies.end(), [object](const Body& b) { return b.object == object; }), m_bodies.end());
++	bodiesChanged();
+ }
+ 
+ void GameWorld::stepParachutes(float seconds)
 diff --git a/src/Game/PortReach.h b/src/Game/PortReach.h
 new file mode 100644
 index 0000000..3e4b3b3
@@ -467,11 +712,290 @@ index 0000000..3e4b3b3
 +}
 +
 +} // namespace dice::hfe::port
+diff --git a/src/Game/SeatBehaviours.cpp b/src/Game/SeatBehaviours.cpp
+index 3de006f..5b8a894 100644
+--- a/src/Game/SeatBehaviours.cpp
++++ b/src/Game/SeatBehaviours.cpp
+@@ -234,7 +234,8 @@ std::vector<GameWorld::RollingSound> GameWorld::rollingSounds() const
+ 		if (!r.playing || r.sound.empty()) {
+ 			continue;
+ 		}
+-		for (const Body& body : m_bodies) {
++		for (const Body* found = findBody(id); found; found = nullptr) { // [OpenBF2142 port] was a scan of all bodies
++			const Body& body = *found;
+ 			if (body.object == id) {
+ 				out.push_back({id, r.sound, r.eased, body.body.position, body.body.velocity});
+ 				break;
+@@ -427,7 +428,8 @@ bool GameWorld::shieldCell(uint32_t id, const Body*& body, const Body::Cell*& ce
+ 	}
+ 	const uint32_t vehicle = (id - kShieldCellIds) >> 4;
+ 	const size_t index = (id - kShieldCellIds) & 0xf;
+-	for (const Body& b : m_bodies) {
++	for (const Body* found = findBody(vehicle); found; found = nullptr) { // [OpenBF2142 port] was a scan of all bodies
++		const Body& b = *found;
+ 		if (b.object == vehicle && index < b.cells.size()) {
+ 			body = &b;
+ 			cell = &b.cells[index];
+diff --git a/src/Game/Titans.cpp b/src/Game/Titans.cpp
+index 294361d..684f30a 100644
+--- a/src/Game/Titans.cpp
++++ b/src/Game/Titans.cpp
+@@ -844,6 +844,7 @@ void GameWorld::rebuildTitanMeshes(Titan& titan)
+ 				sleep(made); // 0x005f6ba0, as addBodies
+ 			}
+ 			m_bodies.push_back(std::move(made));
++			bodiesChanged();
+ 			body = &m_bodies.back();
+ 		}
+ 	}
+@@ -3520,12 +3521,12 @@ namespace dice::hfe::game {
+ 
+ int GameWorld::titanPartLook(uint32_t object, const std::string& path) const
+ {
+-	std::string key = path;
+-	std::transform(key.begin(), key.end(), key.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+ 	for (const Titan& titan : m_titans) {
+ 		if (titan.object != object) {
+ 			continue;
+ 		}
++		std::string key = path;
++		std::transform(key.begin(), key.end(), key.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+ 		const auto found = titan.nodes.find(key);
+ 		if (found == titan.nodes.end()) {
+ 			return 0;
 diff --git a/src/Hud/Hud.cpp b/src/Hud/Hud.cpp
-index 5fea888..1fb59bd 100644
+index 5fea888..701c32a 100644
 --- a/src/Hud/Hud.cpp
 +++ b/src/Hud/Hud.cpp
-@@ -491,6 +491,7 @@ std::vector<HudQuad> HudManager::frame(float seconds)
+@@ -83,6 +83,16 @@ constexpr Root kRoots[] = {
+ 
+ } // namespace
+ 
++// [OpenBF2142 port] A variable a node reads: its name, and where it is once asked for.
++struct HudManager::NodeVariable {
++	std::string name;
++	mutable const Variable* found = nullptr;
++
++	NodeVariable() = default;
++	NodeVariable(std::string variableName) : name(std::move(variableName)) {}
++	bool empty() const { return name.empty(); }
++};
++
+ struct HudManager::Node {
+ 	std::string name;
+ 	int type = kSplit;
+@@ -91,16 +101,16 @@ struct HudManager::Node {
+ 	std::unique_ptr<Node> sameNamedList;
+ 	int x = 0, y = 0, w = 0, h = 0;
+ 	float color[4] = {1, 1, 1, 1};
+-	std::string showVariable;
++	NodeVariable showVariable;
+ 	struct Logic {
+ 		std::string op; // AND, OR, NOT, EQUAL
+-		std::string variable;
++		NodeVariable variable;
+ 		float value;
+ 	};
+ 	std::vector<Logic> logic;
+-	std::string alphaVariable;
+-	std::string rgbVariables[3];
+-	std::string posVariables[2];
++	NodeVariable alphaVariable;
++	NodeVariable rgbVariables[3];
++	NodeVariable posVariables[2];
+ 	float inTime = 0, outTime = 0;
+ 	bool alphaShowEffect = false;
+ 	// Per drawing pass (see frame()):
+@@ -108,15 +118,16 @@ struct HudManager::Node {
+ 	bool started[2] = {false, false}; // the first frame shows or hides at once
+ 	// Pictures and buttons.
+ 	std::string texture;
+-	std::string textureVariable;
+-	std::string rotateVariable;
++	std::string quadTexture, quadPath; // draw()'s last texture as named and its file path
++	NodeVariable textureVariable;
++	NodeVariable rotateVariable;
+ 	float rotation = 0;
+ 	std::string buttonTextures[4]; // 1 normal, 2 under the pointer (0 older scripts)
+ 	std::vector<std::pair<int, std::string>> buttonCommands; // (event, console line)
+ 	bool pointerOver = false; // 0x007e9ab0's +0xc2/+0xc3 latch: starts outside
+ 	// Text.
+ 	std::string text;
+-	std::string textVariable;
++	NodeVariable textVariable;
+ 	std::string font;
+ 	// setTextNodeStyle's style (0x007af920 picks the node's text drawer):
+ 	// 0 centred lines (0x007da990, drawn by 0x007dab10), 1 right-aligned
+@@ -131,7 +142,7 @@ struct HudManager::Node {
+ 	// Bars: textures 0 (empty) and 1 (full), a value variable 0..1.
+ 	int barType = 3;
+ 	std::string barTextures[2];
+-	std::string valueVariable;
++	NodeVariable valueVariable;
+ 	int snap = 0;
+ 	bool inverse = false;
+ 	float spanMin = 0, spanMax = 1;
+@@ -173,7 +184,7 @@ struct HudManager::Node {
+ 	// setBarNodeBorder and setCompassNodeBorder alike.
+ 	int border[4] = {0, 0, 0, 0};
+ 	int compassSnapOffset[4] = {0, 0, 0, 0}; // 0x158..0x164
+-	std::string compassVariable;
++	NodeVariable compassVariable;
+ 	int compassOffset = 0;     // 0x154
+ 	int compassTiltMode = 0;   // 0x170: 2 left, 3 right
+ 	float compassTilt = 0;     // 0x16c
+@@ -190,7 +201,7 @@ struct HudManager::Node {
+ 	std::vector<Node*> listItems;
+ 	int listSpacing = 0;
+ 	int listOffset[2] = {0, 0};
+-	std::string listPosVariables[2];
++	NodeVariable listPosVariables[2];
+ 	int createdAt[2] = {0, 0};
+ 	// addNodeMoveShowEffect <direction> <distance> (0x007b1f40: a
+ 	// Bf2MoveEffect node, 0x007e4230, above the node): while it fades in
+@@ -286,29 +297,99 @@ HudManager::HudManager(Reader reader) : m_reader(std::move(reader))
+ 
+ HudManager::~HudManager() = default;
+ 
+-void HudManager::set(const std::string& name, float value) { m_numbers[lower(name)] = value; }
+-void HudManager::setString(const std::string& name, const std::string& value) { m_strings[lower(name)] = value; }
++namespace {
++
++unsigned char folded(char c) // as the C locale's tolower
++{
++	const unsigned char u = static_cast<unsigned char>(c);
++	return u >= 'A' && u <= 'Z' ? static_cast<unsigned char>(u + ('a' - 'A')) : u;
++}
++
++} // namespace
++
++size_t HudManager::NameHash::operator()(std::string_view name) const noexcept
++{
++	uint64_t hash = 14695981039346656037ull;
++	for (const char c : name) {
++		hash = (hash ^ folded(c)) * 1099511628211ull;
++	}
++	return static_cast<size_t>(hash);
++}
++
++bool HudManager::NameEqual::operator()(std::string_view a, std::string_view b) const noexcept
++{
++	if (a.size() != b.size()) {
++		return false;
++	}
++	for (size_t i = 0; i < a.size(); ++i) {
++		if (a[i] != b[i] && folded(a[i]) != folded(b[i])) {
++			return false;
++		}
++	}
++	return true;
++}
++
++HudManager::Variable& HudManager::variable(std::string_view name) const
++{
++	if (const auto known = m_variables.find(name); known != m_variables.end()) {
++		return *known->second;
++	}
++	auto made = std::make_unique<Variable>();
++	made->name = std::string(name);
++	Variable& v = *made;
++	m_variables.emplace(std::string_view(v.name), std::move(made));
++	return v;
++}
++
++const HudManager::Variable& HudManager::variable(const NodeVariable& v) const
++{
++	if (!v.found) {
++		v.found = &variable(std::string_view(v.name));
++	}
++	return *v.found;
++}
++
++void HudManager::set(std::string_view name, float value)
++{
++	Variable& v = variable(name);
++	v.number = value;
++	v.hasNumber = true;
++}
++
++void HudManager::setString(std::string_view name, std::string_view value)
++{
++	Variable& v = variable(name);
++	v.string.assign(value.data(), value.size());
++	v.hasString = true;
++}
+ 
+-float HudManager::number(const std::string& name) const
++float HudManager::number(std::string_view name) const
+ {
+-	const auto it = m_numbers.find(lower(name));
+-	return it == m_numbers.end() ? 0.0f : it->second;
++	const auto it = m_variables.find(name);
++	return it == m_variables.end() ? 0.0f : it->second->number; // 0 until set
+ }
+ 
+-std::string HudManager::string(const std::string& name) const
++float HudManager::number(const NodeVariable& v) const { return variable(v).number; }
++
++std::string HudManager::text(const Variable& v)
+ {
+-	const auto it = m_strings.find(lower(name));
+-	if (it != m_strings.end()) {
+-		return it->second;
++	if (v.hasString) {
++		return v.string;
+ 	}
+-	const auto n = m_numbers.find(lower(name));
+-	if (n != m_numbers.end()) {
+-		const float v = n->second;
+-		return v == std::floor(v) ? std::to_string(static_cast<int>(v)) : std::to_string(v);
++	if (v.hasNumber) {
++		return v.number == std::floor(v.number) ? std::to_string(static_cast<int>(v.number)) : std::to_string(v.number);
+ 	}
+ 	return {};
+ }
+ 
++std::string HudManager::string(std::string_view name) const
++{
++	const auto it = m_variables.find(name);
++	return it == m_variables.end() ? std::string() : text(*it->second);
++}
++
++std::string HudManager::string(const NodeVariable& v) const { return text(variable(v)); }
++
+ HudManager::Node* HudManager::find(const std::string& name) const
+ {
+ 	const auto it = m_nodes.find(lower(name));
+@@ -425,6 +506,9 @@ void HudManager::noteShowCommands(Node* node)
+ 
+ const HudFont* HudManager::font(const std::string& path)
+ {
++	if (const auto known = m_fontsByPath.find(path); known != m_fontsByPath.end()) {
++		return known->second;
++	}
+ 	const std::string key = lower(slashes(path));
+ 	auto& slot = m_fonts[key];
+ 	if (!slot) {
+@@ -442,6 +526,7 @@ const HudFont* HudManager::font(const std::string& path)
+ 				if (auto parsed = parseHudFont(text)) {
+ 					slot = std::make_unique<HudFont>(std::move(*parsed));
+ 					slot->name = candidate.substr(0, candidate.size() - 4); // the .dds beside it
++					slot->texture = slot->name + ".dds";
+ 				}
+ 				break;
+ 			}
+@@ -450,7 +535,9 @@ const HudFont* HudManager::font(const std::string& path)
+ 			slot = std::make_unique<HudFont>(); // missing: draws nothing
+ 		}
+ 	}
+-	return slot->glyphs.empty() ? nullptr : slot.get();
++	const HudFont* const found = slot->glyphs.empty() ? nullptr : slot.get();
++	m_fontsByPath.emplace(path, found);
++	return found;
+ }
+ 
+ // The show variable and the logic entries are terms ANDed together; an OR
+@@ -491,20 +578,24 @@ std::vector<HudQuad> HudManager::frame(float seconds)
  	std::vector<HudQuad> quads;
  	m_buttonHits.clear();
  	m_listHits.clear();
@@ -479,7 +1003,95 @@ index 5fea888..1fb59bd 100644
  	m_mouseOverHits.clear();
  	// A hidden mini-map (the commander's collapsed tab) takes no clicks.
  	m_miniMapView.drawn = false;
-@@ -1319,7 +1320,15 @@ void HudManager::drawList(const Node& node, float x, float y, const float color[
+ 	m_clock += seconds;
+ 	++m_frameNumber;
+ 	layoutTransformLists();
++	Variable& affectedByEmp = variable("AffectedByEMPShow");
++	Variable& updateAll = variable("UpdateAllEnabled");
++	affectedByEmp.hasNumber = updateAll.hasNumber = true;
+ 	for (m_pass = 0; m_pass < 2; ++m_pass) {
+-		m_numbers["affectedbyempshow"] = static_cast<float>(m_pass);
+-		m_numbers["updateallenabled"] = static_cast<float>(1 - m_pass);
++		affectedByEmp.number = static_cast<float>(m_pass);
++		updateAll.number = static_cast<float>(1 - m_pass);
+ 		for (Node* root : m_roots) {
+ 			draw(*root, 0, 0, 1, nullptr, seconds, quads);
+ 		}
+ 	}
+-	m_numbers["affectedbyempshow"] = 0;
++	affectedByEmp.number = 0;
+ 	// Run after drawing (commands may change the tree); leaves before enters, so moving
+ 	// straight from one item to the next keeps the new item's info, not the reset.
+ 	std::stable_partition(m_hoverChanges.begin(), m_hoverChanges.end(), [](const auto& c) { return !c.second; });
+@@ -554,9 +645,9 @@ void HudManager::layoutTransformLists()
+ 		float pos[2] = {static_cast<float>(list->createdAt[0]), static_cast<float>(list->createdAt[1])};
+ 		for (int axis = 0; axis < 2; ++axis) {
+ 			if (!list->listPosVariables[axis].empty()) {
+-				const auto it = m_numbers.find(lower(list->listPosVariables[axis]));
+-				if (it != m_numbers.end()) {
+-					pos[axis] = static_cast<float>(static_cast<int>(it->second)); // the variables are ints
++				const Variable& v = variable(list->listPosVariables[axis]);
++				if (v.hasNumber) {
++					pos[axis] = static_cast<float>(static_cast<int>(v.number)); // the variables are ints
+ 				}
+ 			}
+ 			pos[axis] += static_cast<float>(list->listOffset[axis]);
+@@ -641,13 +732,13 @@ void HudManager::draw(Node& node, float originX, float originY, float alpha, con
+ 	// markers sit -20 -20 from OrderMenuPosX/Y).
+ 	for (int axis = 0; axis < 2; ++axis) {
+ 		if (!node.posVariables[axis].empty()) {
+-			const auto it = m_numbers.find(lower(node.posVariables[axis]));
+-			if (it != m_numbers.end()) {
++			const Variable& v = variable(node.posVariables[axis]);
++			if (v.hasNumber) {
+ 				// Occupied-node variables are offsets from the node position
+ 				// (0x007e1520), unlike ordinary position variables.
+ 				const float base = (axis == 0 ? originX : originY)
+ 					+ (node.type == kOccupied ? static_cast<float>(axis == 0 ? node.x : node.y) : 0.0f);
+-				(axis == 0 ? x : y) = base + it->second + static_cast<float>(node.offset[axis]);
++				(axis == 0 ? x : y) = base + v.number + static_cast<float>(node.offset[axis]);
+ 			}
+ 		}
+ 	}
+@@ -666,9 +757,12 @@ void HudManager::draw(Node& node, float originX, float originY, float alpha, con
+ 		if (texture.empty() || color[3] <= 0) {
+ 			return;
+ 		}
+-		HudQuad q {kTextureRoot + slashes(texture), x0, y0, x1, y1, u0, v0, u1, v1, {color[0], color[1], color[2], color[3]},
+-			rotation};
+-		out.push_back(q);
++		if (node.quadTexture != texture) {
++			node.quadPath = kTextureRoot + slashes(texture);
++			node.quadTexture = texture;
++		}
++		HudQuad q {node.quadPath, x0, y0, x1, y1, u0, v0, u1, v1, {color[0], color[1], color[2], color[3]}, rotation};
++		out.push_back(std::move(q));
+ 	};
+ 	const auto fill = [&](const float rgba[4], float x0, float y0, float x1, float y1) {
+ 		if (rgba[3] * alpha > 0 && x1 > x0 && y1 > y0) {
+@@ -983,10 +1077,10 @@ void HudManager::drawString(const std::string& fontPath, const std::string& text
+ 		const float gx = std::round(pen + g->before);
+ 		const float gy = y + static_cast<float>(g->top);
+ 		if (g->x1 > g->x0 && g->y1 > g->y0) {
+-			HudQuad q {f->name + ".dds", gx, gy, gx + static_cast<float>(g->x1 - g->x0), gy + static_cast<float>(g->y1 - g->y0),
++			HudQuad q {f->texture, gx, gy, gx + static_cast<float>(g->x1 - g->x0), gy + static_cast<float>(g->y1 - g->y0),
+ 				static_cast<float>(g->x0) / tw, static_cast<float>(g->y0) / th, static_cast<float>(g->x1) / tw,
+ 				static_cast<float>(g->y1) / th, {color[0], color[1], color[2], color[3]}, 0};
+-			out.push_back(q);
++			out.push_back(std::move(q));
+ 		}
+ 		pen += g->advance();
+ 	}
+@@ -1114,7 +1208,7 @@ void HudManager::drawCompass(const Node& node, float x, float y, const float col
+ 		HudQuad q {kTextureRoot + slashes(texture), at, texY, at + texW, texY + texH, 0, 0, 1, 1,
+ 			{color[0], color[1], color[2], color[3]}, 0};
+ 		if (clipTo(q, clipX, y, clipX + w, y + h)) {
+-			out.push_back(q);
++			out.push_back(std::move(q));
+ 		}
+ 	};
+ 	place(texX);
+@@ -1319,7 +1413,15 @@ void HudManager::drawList(const Node& node, float x, float y, const float color[
  	int shown = 0;
  	float rowY = y + top + node.rowSpacing;
  	const float lastRow = y + h - bottom - node.rowHeight;
@@ -496,7 +1108,7 @@ index 5fea888..1fb59bd 100644
  		if (!node.listCommands.empty() && color[3] > 0) {
  			ListHit hit {x + left, rowY, x + w - right, rowY + node.rowHeight, &node, static_cast<int>(r), {}};
  			for (const ListColumn& column : columns) {
-@@ -1379,14 +1388,15 @@ void HudManager::drawList(const Node& node, float x, float y, const float color[
+@@ -1379,14 +1481,15 @@ void HudManager::drawList(const Node& node, float x, float y, const float color[
  		}
  		rowY += node.rowHeight + node.rowSpacing;
  	}
@@ -514,7 +1126,16 @@ index 5fea888..1fb59bd 100644
  		fill(node.listScrollbarColor, barX, thumbY, barX + node.scrollbarWidth, thumbY + thumb);
  	}
  }
-@@ -1572,7 +1582,45 @@ int HudManager::mapMarkerAt(float x, float y) const
+@@ -1467,7 +1570,7 @@ void HudManager::drawCell(const Node& node, const std::string& text, float x, fl
+ 		const float gw = static_cast<float>(g.x1 - g.x0), gh = static_cast<float>(g.y1 - g.y0);
+ 		const auto glyph = [&](float dx, float dy, const float rgba[4]) {
+ 			if (gw > 0 && gh > 0) {
+-				out.push_back({p.font->name + ".dds", gx + dx, gy + dy, gx + dx + gw, gy + dy + gh,
++				out.push_back({p.font->texture, gx + dx, gy + dy, gx + dx + gw, gy + dy + gh,
+ 					static_cast<float>(g.x0) / tw, static_cast<float>(g.y0) / th, static_cast<float>(g.x1) / tw,
+ 					static_cast<float>(g.y1) / th, {rgba[0], rgba[1], rgba[2], rgba[3]}, 0});
+ 			}
+@@ -1572,7 +1675,45 @@ int HudManager::mapMarkerAt(float x, float y) const
  			return it->id;
  		}
  	}
@@ -561,11 +1182,69 @@ index 5fea888..1fb59bd 100644
  }
  
  bool HudManager::mapWorldAt(float x, float y, float& worldX, float& worldZ) const
+@@ -2069,7 +2210,7 @@ void HudManager::drawMap(const Node& node, float alpha, float seconds, std::vect
+ 		if (!clipTo(q, nx, ny, nx + nw, ny + nh)) {
+ 			continue;
+ 		}
+-		out.push_back(q);
++		out.push_back(std::move(q));
+ 		// The retail deployment map draws the spawn points as bare icons, no
+ 		// text. The name is the port's addition to tell the points apart, so
+ 		// it shows only under the pointer (a tooltip), not beside every icon.
+@@ -2183,7 +2324,7 @@ void HudManager::drawMiniMap(float nx, float ny, float nw, float nh, float alpha
+ 		HudQuad q {"Menu/Console/white.dds", x0, y0, x0 + side, y0 + side, 0, 0, 1, 1,
+ 			{dot.color[0], dot.color[1], dot.color[2], dot.color[3] * alpha}, 0};
+ 		if (clipTo(q, nx, ny, nx + nw, ny + nh)) {
+-			out.push_back(q);
++			out.push_back(std::move(q));
+ 		}
+ 	}
+ 	if (m_miniMapSquare) {
+@@ -2196,7 +2337,7 @@ void HudManager::drawMiniMap(float nx, float ny, float nw, float nh, float alpha
+ 			std::floor(sy - h * 0.5f), std::floor(sx - w * 0.5f) + w, std::floor(sy - h * 0.5f) + h, 0, 0, 1, 1,
+ 			{1, 1, 1, alpha}, 0};
+ 		if (clipTo(q, nx, ny, nx + nw, ny + nh)) {
+-			out.push_back(q);
++			out.push_back(std::move(q));
+ 		}
+ 	}
+ }
 diff --git a/src/Hud/Hud.h b/src/Hud/Hud.h
-index 506be6c..6108e35 100644
+index 506be6c..92004b4 100644
 --- a/src/Hud/Hud.h
 +++ b/src/Hud/Hud.h
-@@ -300,6 +300,10 @@ public:
+@@ -42,6 +42,8 @@
+ #include <memory>
+ #include <optional>
+ #include <string>
++#include <string_view>
++#include <unordered_map>
+ #include <utility>
+ #include <vector>
+ 
+@@ -104,16 +106,17 @@ public:
+ 	~HudManager();
+ 
+ 	// Variables the game sets.
+-	void set(const std::string& name, float value);
+-	void setString(const std::string& name, const std::string& value);
+-	float number(const std::string& name) const;
+-	std::string string(const std::string& name) const;
++	void set(std::string_view name, float value);
++	void setString(std::string_view name, std::string_view value);
++	float number(std::string_view name) const;
++	std::string string(std::string_view name) const;
+ 
+ 	// One frame: advances fades and lists what to draw, back to front.
+ 	std::vector<HudQuad> frame(float seconds);
+ 	size_t nodeCount() const { return m_nodes.size(); }
+ 
+ 	struct Node;
++	struct NodeVariable;
+ 	Node* find(const std::string& name) const;
+ 	Node* create(int type, const std::string& parent, const std::string& name, int x, int y, int w, int h);
+ 	Node* active() const { return m_active; }
+@@ -300,6 +303,10 @@ public:
  	// The clickable marker at a point of the 800 x 600 screen, as last
  	// drawn; -1 for none.
  	int mapMarkerAt(float x, float y) const;
@@ -576,7 +1255,7 @@ index 506be6c..6108e35 100644
  	// The world point (x, z) under a point of the map as last drawn; false
  	// off the map.
  	bool mapWorldAt(float x, float y, float& worldX, float& worldZ) const;
-@@ -527,6 +531,8 @@ private:
+@@ -527,6 +534,8 @@ private:
  		int id;
  	};
  	std::vector<Hit> m_mapHits;
@@ -585,6 +1264,50 @@ index 506be6c..6108e35 100644
  	// The map as last drawn: the node's rectangle and where the whole map
  	// texture went.
  	struct MapView {
+@@ -562,9 +571,29 @@ private:
+ 	std::vector<Node*> m_roots;
+ 	Node* m_active = nullptr;
+ 	int m_pass = 0; // the drawing pass (frame())
+-	std::map<std::string, float> m_numbers;
+-	std::map<std::string, std::string> m_strings;
++	// [OpenBF2142 port] The variables by name, ignoring case. Each stays at its address, so a node's variables
++	// (NodeVariable, Hud.cpp) and the scripts' logic terms are looked up once and then read through the pointer:
++	// they were lower-cased and searched for in two trees, for every node, twice a frame.
++	struct Variable {
++		std::string name;
++		bool hasNumber = false, hasString = false;
++		float number = 0;
++		std::string string;
++	};
++	struct NameHash {
++		size_t operator()(std::string_view name) const noexcept;
++	};
++	struct NameEqual {
++		bool operator()(std::string_view a, std::string_view b) const noexcept;
++	};
++	mutable std::unordered_map<std::string_view, std::unique_ptr<Variable>, NameHash, NameEqual> m_variables; // keys: Variable::name
++	Variable& variable(std::string_view name) const; // made without a value when new
++	const Variable& variable(const NodeVariable& variable) const;
++	float number(const NodeVariable& variable) const;
++	std::string string(const NodeVariable& variable) const;
++	static std::string text(const Variable& variable);
+ 	std::map<std::string, std::unique_ptr<HudFont>> m_fonts;
++	std::unordered_map<std::string, const HudFont*> m_fontsByPath; // font()'s answers, by the path as asked
+ };
+ 
+ // hudBuilder.* and hudManager.* console methods.
+diff --git a/src/Hud/HudFont.h b/src/Hud/HudFont.h
+index 4e2db6c..780c620 100644
+--- a/src/Hud/HudFont.h
++++ b/src/Hud/HudFont.h
+@@ -26,6 +26,7 @@ struct Glyph {
+ 
+ struct HudFont {
+ 	std::string name;
++	std::string texture; // [OpenBF2142 port] <name>.dds, set where the font is read (every glyph's quad carries it)
+ 	int textureWidth = 0;
+ 	int textureHeight = 0;
+ 	float lineHeight = 0;
 diff --git a/src/Main/AndroidState.cpp b/src/Main/AndroidState.cpp
 new file mode 100644
 index 0000000..43d19d6
@@ -689,10 +1412,10 @@ index 0000000..97bae64
 +extern "C" unsigned bf2142AndroidHeartbeats();
 +extern "C" int bf2142AndroidInRound();
 diff --git a/src/Main/CMakeLists.txt b/src/Main/CMakeLists.txt
-index 008d332..292c0e0 100644
+index 008d332..737613c 100644
 --- a/src/Main/CMakeLists.txt
 +++ b/src/Main/CMakeLists.txt
-@@ -1,4 +1,14 @@
+@@ -1,4 +1,16 @@
 -add_executable(bf2142 main.cpp LogFile.cpp GameAudio.cpp HostedGame.cpp RemoteGuns.cpp ServerAdmin.cpp Prediction.cpp Nametags.cpp HudAlerts.cpp HudMenus.cpp HudMenusVehicles.cpp HudMenusKits.cpp HudMenusChat.cpp HudMenusComm.cpp HudCombatArea.cpp HudWorld.cpp MenuBindings.cpp MenuBindingsOffline.cpp MenuSingleplayBots.cpp MenuSignIn.cpp SettingsObjects.cpp EndOfRoundBindings.cpp PlayerCamera.cpp RoundVisuals.cpp)
 +set(BF2142_MAIN_SOURCES main.cpp LogFile.cpp GameAudio.cpp HostedGame.cpp RemoteGuns.cpp ServerAdmin.cpp Prediction.cpp Nametags.cpp HudAlerts.cpp HudMenus.cpp HudMenusVehicles.cpp HudMenusKits.cpp HudMenusChat.cpp HudMenusComm.cpp HudCombatArea.cpp HudWorld.cpp MenuBindings.cpp MenuBindingsOffline.cpp MenuSingleplayBots.cpp MenuSignIn.cpp SettingsObjects.cpp EndOfRoundBindings.cpp PlayerCamera.cpp RoundVisuals.cpp)
 +if(ANDROID)
@@ -702,6 +1425,8 @@ index 008d332..292c0e0 100644
 +	set_target_properties(bf2142 PROPERTIES OUTPUT_NAME main)
 +	set_source_files_properties(main.cpp PROPERTIES COMPILE_DEFINITIONS main=bf2142_main)
 +	target_link_libraries(bf2142 PRIVATE android log)
++	# calls between the engine's own functions go straight there, not through the loader's table
++	target_link_options(bf2142 PRIVATE -Wl,-Bsymbolic-functions)
 +else()
 +	add_executable(bf2142 ${BF2142_MAIN_SOURCES})
 +endif()
@@ -825,6 +1550,39 @@ index 23e0293..d5cf08f 100644
  	return setup;
  }
  
+diff --git a/src/Main/PlayerCamera.cpp b/src/Main/PlayerCamera.cpp
+index a5da7a6..9c1250e 100644
+--- a/src/Main/PlayerCamera.cpp
++++ b/src/Main/PlayerCamera.cpp
+@@ -1731,6 +1731,15 @@ bool PlayerCamera::hides(uint32_t object) const
+ 	return object == me.soldier || object == me.weapon || object == me.kit;
+ }
+ 
++void PlayerCamera::hiddenObjects(std::vector<uint32_t>& ids) const
++{
++	ids.insert(ids.end(), m_directedHidden.begin(), m_directedHidden.end());
++	Me me;
++	if (current(me)) {
++		ids.insert(ids.end(), {me.soldier, me.weapon, me.kit, me.vehicle});
++	}
++}
++
+ bool PlayerCamera::zoomed() const
+ {
+ 	if (m_inSeat) {
+diff --git a/src/Main/PlayerCamera.h b/src/Main/PlayerCamera.h
+index 3da6f53..aed76a9 100644
+--- a/src/Main/PlayerCamera.h
++++ b/src/Main/PlayerCamera.h
+@@ -302,6 +302,8 @@ public:
+ 	// Objects the world pass leaves out in first person (the soldier and
+ 	// what it carries).
+ 	bool hides(uint32_t object) const;
++	// [OpenBF2142 port] adds the objects hides() may answer true for, and the vehicle whose cockpit is drawn.
++	void hiddenObjects(std::vector<uint32_t>& ids) const;
+ 
+ 	// The weapon's zoom: its level (0 not zoomed) and whether the zoomed HUD
+ 	// (weaponHud.altGuiIndex) shows. In a seat, the seat's gun's (below).
 diff --git a/src/Main/PortBotAreas.h b/src/Main/PortBotAreas.h
 new file mode 100644
 index 0000000..ff376e7
@@ -1246,7 +2004,7 @@ index ad9e518..315af44 100644
  		}
  	};
 diff --git a/src/Main/Viewer.cpp b/src/Main/Viewer.cpp
-index a92fab6..69acbe2 100644
+index a92fab6..79e1e2f 100644
 --- a/src/Main/Viewer.cpp
 +++ b/src/Main/Viewer.cpp
 @@ -1,4 +1,8 @@
@@ -1311,7 +2069,7 @@ index a92fab6..69acbe2 100644
  				stats.dropFrame(Stats::now()); // nothing drawn: not a frame
  				continue;
  			}
-+			// [Android port] BF2142_RENDER_SCALE (0.3-1): the frame is drawn smaller and scaled up to the
++			// [Android port] BF2142_RENDER_SCALE (0.15-1): the frame is drawn smaller and scaled up to the
 +			// screen, for phone GPUs at phone screen sizes. Not for screenshots, which read the frame.
 +			SDL_GPUTexture* screen = swapchain;
 +			const Uint32 screenWidth = width, screenHeight = height;
@@ -1319,7 +2077,7 @@ index a92fab6..69acbe2 100644
 +				static const float renderScale = [] {
 +					const char* value = std::getenv("BF2142_RENDER_SCALE");
 +					const float scale = value ? static_cast<float>(std::atof(value)) : 1.0f;
-+					return scale > 0.29f && scale < 1.0f ? scale : 1.0f;
++					return scale > 0.14f && scale < 1.0f ? scale : 1.0f;
 +				}();
 +				static SDL_GPUTexture* scaled = nullptr;
 +				static Uint32 scaledWidth = 0, scaledHeight = 0;
@@ -1411,7 +2169,7 @@ index 348d11a..ea31c02 100644
  	// follow once it shows; true takes it.
  	std::function<bool(float& x, float& y)> takePointerWarp;
 diff --git a/src/Main/main.cpp b/src/Main/main.cpp
-index 95f94e6..0e138aa 100644
+index 95f94e6..5f3ef7f 100644
 --- a/src/Main/main.cpp
 +++ b/src/Main/main.cpp
 @@ -161,10 +161,22 @@
@@ -1968,19 +2726,28 @@ index 95f94e6..0e138aa 100644
  			// The minimap's combat-area layer and framing (HudCombatArea.h):
  			// the areas that apply to the local player's team and the
  			// category of what he controls (0 on foot).
-@@ -11502,6 +11893,11 @@ int runGame(Options& options, Session& session)
+@@ -11502,6 +11893,20 @@ int runGame(Options& options, Session& session)
  			return round.partBone(object, part, local);
  		};
  		sources.partLook = [&round](uint32_t object, const std::string& part) { return round.titanPartLook(object, part); };
 +		// [OpenBF2142 port] a joined game's ghosts pose parts too (partPose below)
 +		sources.partsPosed = [&round, &session](uint32_t object) { return session.client ? 7 : round.partsPosedFlags(object); };
++		sources.changingObjects = [&round, &session, &ghostObjects, &shownCamera](std::vector<uint32_t>& ids) {
++			round.changingObjects(ids);
++			if (session.client) {
++				for (const auto& [ghost, id] : ghostObjects) {
++					ids.push_back(id);
++				}
++			}
++			shownCamera().hiddenObjects(ids);
++		};
 +		sources.partMoves = [&round, &session](uint32_t object, const std::string& pose) {
 +			return session.client || round.partMayMove(object, pose);
 +		};
  		sources.vehicleWreckLook = [&round](uint32_t object) { return round.vehicleWreckLook(object); };
  		sources.partPose = [&round, &session, &ghostObjects](uint32_t object, const std::string& part, world::Vec3& offset,
  							   world::Vec3& rotation) {
-@@ -12246,6 +12642,19 @@ int runGame(Options& options, Session& session)
+@@ -12246,6 +12651,19 @@ int runGame(Options& options, Session& session)
  		// over a menu), and while a box is open the keys type into it and the
  		// soldier gets no input.
  		viewer.wantsText = [&chat, &squadNameBox] { return chat.typing() != Box::kNone || squadNameBox.typing(); };
@@ -2000,7 +2767,7 @@ index 95f94e6..0e138aa 100644
  		viewer.onHudText = [&chat, &squadNameBox](const ViewerOptions::MenuInput& in) {
  			const bool text = in.kind == ViewerOptions::MenuInput::Kind::Text;
  			if (squadNameBox.typing()) {
-@@ -12314,6 +12723,26 @@ int runGame(Options& options, Session& session)
+@@ -12314,6 +12732,26 @@ int runGame(Options& options, Session& session)
  					}
  				}
  				deploymentWas = in.deployment;
@@ -2027,7 +2794,7 @@ index 95f94e6..0e138aa 100644
  				const bool done = hudManager.number("HudDone") != 0 || enterConfirms;
  				const auto action = dice::main::deploymentDoneAction(done, playerPresent, alive, g_initialDeploymentPending, me.respawnIn);
  				if ((done && alive) || action != dice::main::DeploymentDoneAction::None) {
-@@ -12417,7 +12846,7 @@ int runGame(Options& options, Session& session)
+@@ -12417,7 +12855,7 @@ int runGame(Options& options, Session& session)
  				return !commRoses.shown().empty() ? "comm-rose" : inner ? inner() : nullptr;
  			};
  			viewer.onPlayerInput = [inner = viewer.onPlayerInput, &chat, &squadNameBox, &round, &session,
@@ -2036,7 +2803,7 @@ index 95f94e6..0e138aa 100644
  				const std::array<bool, 3> keys {in.sayAll, in.sayTeam, in.saySquad};
  				for (int i = 0; i < 3; ++i) {
  					if (keys[static_cast<size_t>(i)] && !keysWere[static_cast<size_t>(i)] && chat.typing() == Box::kNone) {
-@@ -12436,8 +12865,18 @@ int runGame(Options& options, Session& session)
+@@ -12436,8 +12874,18 @@ int runGame(Options& options, Session& session)
  					ViewerOptions::PlayerInput idle;
  					idle.aimPitchDegrees = in.aimPitchDegrees;
  					inner(idle);
@@ -2514,6 +3281,36 @@ index 0000000..9b34e1f
 +}
 +
 +} // namespace dice::hfe::render::bc
+diff --git a/src/Render/Fog.h b/src/Render/Fog.h
+index 1450daa..dbfde5f 100644
+--- a/src/Render/Fog.h
++++ b/src/Render/Fog.h
+@@ -14,6 +14,7 @@
+ // setViewDistanceScale clamped to 0.5..1 (0x10028020 reads the settings
+ // object's +0x108 that slot 0x28, 0x1000f0c0, keeps) before the fog's
+ // constants are made (0x100355c0: RaCommon.fx calcFog's FogRange).
++// [OpenBF2142 port] `least` stands for the 0.5 (UltraLow.h).
+ #pragma once
+ 
+ #include <algorithm>
+@@ -32,7 +33,7 @@ struct ViewFog {
+ // `hasSea` false: never under water.
+ inline ViewFog viewFog(const std::array<float, 3>& fogColor, const std::array<float, 4>& fogStartEndAndBase,
+ 	const std::array<float, 3>& waterFogColor, const std::array<float, 4>& waterFogStartEndAndBase, bool hasSea,
+-	float seaLevel, float cameraY, float viewDistanceScale)
++	float seaLevel, float cameraY, float viewDistanceScale, float least = 0.5f)
+ {
+ 	ViewFog fog;
+ 	const float water = hasSea ? seaLevel : -1000.0f;
+@@ -43,7 +44,7 @@ inline ViewFog viewFog(const std::array<float, 3>& fogColor, const std::array<fl
+ 	for (int i = 0; i < 3; ++i) {
+ 		fog.color[static_cast<size_t>(i)] = color[static_cast<size_t>(i)] / 255.0f;
+ 	}
+-	const float scale = std::clamp(viewDistanceScale, 0.5f, 1.0f);
++	const float scale = std::clamp(viewDistanceScale, least, 1.0f);
+ 	fog.startEndAndBase = {range[0], range[1] * scale, range[2], range[3] * scale};
+ 	return fog;
+ }
 diff --git a/src/Render/GpuContext.cpp b/src/Render/GpuContext.cpp
 index b3d226d..970a7fe 100644
 --- a/src/Render/GpuContext.cpp
@@ -2655,10 +3452,18 @@ index 15b9c80..fededb7 100644
  	void flushUploads();
  
 diff --git a/src/Render/LevelRenderer.cpp b/src/Render/LevelRenderer.cpp
-index ecccf24..6e5dcba 100644
+index ecccf24..fa70ba5 100644
 --- a/src/Render/LevelRenderer.cpp
 +++ b/src/Render/LevelRenderer.cpp
-@@ -44,6 +44,7 @@
+@@ -14,6 +14,7 @@
+ #include "StaticLightmaps.h"
+ #include "TextureSuffix.h"
+ #include "TreeMaterials.h"
++#include "UltraLow.h"
+ 
+ #include <array>
+ #include <limits>
+@@ -44,6 +45,7 @@
  #include <optional>
  #include <sstream>
  
@@ -2666,7 +3471,7 @@ index ecccf24..6e5dcba 100644
  namespace dice::hfe::render {
  
  namespace {
-@@ -1164,6 +1165,124 @@ void LevelRenderer::collectParts(const LevelSources& sources, const world::Objec
+@@ -1164,6 +1166,124 @@ void LevelRenderer::collectParts(const LevelSources& sources, const world::Objec
  	}
  }
  
@@ -2791,7 +3596,141 @@ index ecccf24..6e5dcba 100644
  void LevelRenderer::buildTerrain(const LevelSources& sources)
  {
  	const terrain::Heightmap* heightmap = sources.heightmaps.primary();
-@@ -2291,6 +2410,7 @@ void LevelRenderer::syncObjects(TickBlend blend)
+@@ -1909,6 +2029,9 @@ void LevelRenderer::buildRoads(const LevelSources& sources)
+ 
+ void LevelRenderer::buildUndergrowth(const LevelSources& sources)
+ {
++	if (ultraLowGraphics()) {
++		return; // [OpenBF2142 port] no grass (UltraLow.h)
++	}
+ 	const terrain::Heightmap* heightmap = sources.heightmaps.primary();
+ 	const terrain::TerrainData* data = sources.terrainData;
+ 	std::string configText;
+@@ -2175,35 +2298,87 @@ Mat4 LevelRenderer::drawnTransform(const world::Object& object) const
+ 	return blend != m_objectBlend.end() ? blend->second.drawn : objectTransform(object.position(), object.rotation());
+ }
+ 
+-void LevelRenderer::syncObjects(TickBlend blend)
++// The level's objects as they are now: what belongs to removed ones goes, new ones get their instances. Both lists
++// are in id order (ObjectManager), so one walk over them finds both.
++void LevelRenderer::syncObjectList(const world::ObjectManager& objects)
+ {
+-	if (!m_sources) {
+-		return;
++	std::vector<uint32_t> gone; // in id order
++	if (m_synced.empty()) { // the first pass: what the load added and the game took away since
++		for (const uint32_t id : m_knownObjects) {
++			if (!objects.find(id)) {
++				gone.push_back(id);
++			}
++		}
+ 	}
+-	const world::ObjectManager& objects = m_sources->objects;
+-	// Drop what belongs to removed objects.
+-	m_instances.erase(std::remove_if(m_instances.begin(), m_instances.end(),
+-						  [&objects](const Instance& instance) {
+-							  return instance.object != 0 && !objects.find(instance.object);
+-						  }),
+-		m_instances.end());
+-	m_knownObjects.erase(std::remove_if(m_knownObjects.begin(), m_knownObjects.end(),
+-							 [&objects](uint32_t id) { return !objects.find(id); }),
+-		m_knownObjects.end());
+-	m_objectLights.erase(std::remove_if(m_objectLights.begin(), m_objectLights.end(),
+-							 [&objects](const ObjectLight& light) { return !objects.find(light.object); }),
+-		m_objectLights.end());
++	m_syncedScratch.clear();
++	m_syncedScratch.reserve(objects.objects().size());
+ 	const size_t before = m_instances.size();
++	auto was = m_synced.begin();
+ 	for (const auto& object : objects.objects()) {
++		const uint32_t id = object->id();
++		for (; was != m_synced.end() && was->id < id; ++was) {
++			gone.push_back(was->id);
++		}
++		if (was != m_synced.end() && was->id == id) {
++			m_syncedScratch.push_back(*was);
++			++was;
++			continue;
++		}
+ 		addObject(*m_sources, *object);
++		m_syncedScratch.push_back({id, object.get(), &m_objectBlend[id]});
++	}
++	for (; was != m_synced.end(); ++was) {
++		gone.push_back(was->id);
+ 	}
++	m_synced.swap(m_syncedScratch);
++	m_syncedRemovals = objects.removals();
++	m_syncedNextId = objects.nextId();
+ 	if (m_instances.size() != before) {
+ 		m_gpu.flushUploads();
+ 	}
++	if (gone.empty()) {
++		return;
++	}
++	const auto isGone = [&gone](uint32_t id) { return std::binary_search(gone.begin(), gone.end(), id); };
++	m_instances.erase(std::remove_if(m_instances.begin(), m_instances.end(),
++						  [&isGone](const Instance& instance) { return instance.object != 0 && isGone(instance.object); }),
++		m_instances.end());
++	m_knownObjects.erase(std::remove_if(m_knownObjects.begin(), m_knownObjects.end(), isGone), m_knownObjects.end());
++	m_objectLights.erase(std::remove_if(m_objectLights.begin(), m_objectLights.end(),
++							 [&isGone](const ObjectLight& light) { return isGone(light.object); }),
++		m_objectLights.end());
++	for (const uint32_t id : gone) {
++		m_objectBlend.erase(id);
++	}
++}
++
++void LevelRenderer::syncObjects(TickBlend blend)
++{
++	if (!m_sources) {
++		return;
++	}
++	const world::ObjectManager& objects = m_sources->objects;
++	// [OpenBF2142 port] Every step here ran over every object and instance of the level (looking each up by id
++	// several times, turning it into a matrix and asking the game a handful of things about it): 6 ms a frame on a
++	// Galaxy A25 with 20 bots. Now the list is gone through again only when objects came or went, a transform is
++	// made only for an object that moved or still blends, and the game is asked only about objects it says may
++	// change (LevelSources::changingObjects); what is drawn stays the same.
++	++m_syncPass;
++	if (m_syncedRemovals != objects.removals() || m_syncedNextId != objects.nextId()) {
++		syncObjectList(objects);
++	}
+ 	// Each object between its last two ticks (TickBlend.h); a new one where it is.
+-	pruneObjectBlends(m_objectBlend, [&objects](uint32_t id) { return objects.find(id) != nullptr; });
+-	for (const auto& object : objects.objects()) {
+-		sampleObjectBlend(m_objectBlend, object->id(), objectTransform(object->position(), object->rotation()), blend);
++	if (m_sources->drawnPositions) {
++		m_sources->drawnPositions->clear(); // what the HUD projects (retail draws it while the objects are blended)
++	}
++	for (const SyncedObject& synced : m_synced) {
++		const world::Vec3 &p = synced.object->position(), &r = synced.object->rotation();
++		const float place[6] = {p.x, p.y, p.z, r.x, r.y, r.z};
++		ObjectBlend& o = *synced.blend;
++		if (stepObjectBlend(o, place, m_syncPass, blend, [&] { return objectTransform(p, r); }) && m_sources->drawnPositions
++			&& o.drawn.m != o.current.m) {
++			(*m_sources->drawnPositions)[synced.id] = {o.drawn.at(3, 0), o.drawn.at(3, 1), o.drawn.at(3, 2)};
++		}
+ 	}
+ 	// The collision parts holding decals: children of their objects, drawn
+ 	// between their ticks in them (0x0043ef30 over the tree).
+@@ -2239,16 +2414,6 @@ void LevelRenderer::syncObjects(TickBlend blend)
+ 		}
+ 		m_decalPartBlend = std::move(parts);
+ 	}
+-	if (m_sources->drawnPositions) {
+-		// What the HUD projects (retail draws it while the objects are blended).
+-		auto& out = *m_sources->drawnPositions;
+-		out.clear();
+-		for (const auto& [id, o] : m_objectBlend) {
+-			if (o.drawn.m != o.current.m) {
+-				out[id] = {o.drawn.at(3, 0), o.drawn.at(3, 1), o.drawn.at(3, 2)};
+-			}
+-		}
+-	}
+ 	// Parts the game places itself, in their object (held weapons): each in
+ 	// the nearest part above it, between its last two ticks when retail
+ 	// would blend it (blendsBetweenTicks), placed in that part as drawn.
+@@ -2291,21 +2456,54 @@ void LevelRenderer::syncObjects(TickBlend blend)
  		}
  	};
  	// Move instances with their objects.
@@ -2799,7 +3738,58 @@ index ecccf24..6e5dcba 100644
  	const world::Object* current = nullptr;
  	Mat4 objectWorld;
  	bool hiddenInView = false;
-@@ -2392,11 +2512,26 @@ void LevelRenderer::syncObjects(TickBlend blend)
++	for (const uint32_t id : m_changingIds) {
++		m_changing[id] = 0;
++	}
++	m_changingIds.clear();
++	if (m_sources->changingObjects) {
++		m_sources->changingObjects(m_changingIds);
++		m_changing.resize(objects.nextId(), 0);
++		m_changingIds.erase(std::remove_if(m_changingIds.begin(), m_changingIds.end(),
++								[this](uint32_t id) { return id >= m_changing.size(); }),
++			m_changingIds.end());
++		for (const uint32_t id : m_changingIds) {
++			m_changing[id] = 1;
++		}
++	}
+ 	for (Instance& instance : m_instances) {
+ 		if (instance.object == 0) {
+ 			continue;
+ 		}
+-		if (!current || current->id() != instance.object) {
+-			current = objects.find(instance.object);
+-			if (!current) {
++		if (!instance.placedObject) {
++			instance.placedObject = objects.find(instance.object);
++			const auto known = m_objectBlend.find(instance.object);
++			instance.placedBlend = known != m_objectBlend.end() ? &known->second : nullptr;
++			if (!instance.placedObject || !instance.placedBlend) {
++				instance.placedObject = nullptr;
+ 				continue;
+ 			}
+-			objectWorld = drawnTransform(*current);
++		}
++		const bool changing = !m_sources->changingObjects || m_changing[instance.object] != 0;
++		// Every one still has its turn each 64 frames: a change the game's list left out shows within a second or two.
++		const bool turn = ((static_cast<size_t>(&instance - m_instances.data()) + m_syncPass) & 63) == 0;
++		if (instance.settled && !changing && !turn && instance.placedBlend->changed != m_syncPass) {
++			// Where it was, with nothing in the game that could turn a part or change its look.
++			const world::Object& object = *instance.placedObject;
++			instance.hidden = object.hidden() || (!instance.source.empty() && object.childDisabled(instance.source));
++			instance.fade = object.fade();
++			continue;
++		}
++		if (!current || current->id() != instance.object) {
++			current = instance.placedObject;
++			objectWorld = instance.placedBlend->drawn;
+ 			hiddenInView = m_sources->hiddenInView && m_sources->hiddenInView(instance.object);
+ 		}
++		instance.settled = !changing && instance.placedBlend->still && !instance.posedRoot && !instance.mesh->skinned
++			&& (!instance.partsTemplate || restParts(*m_sources, *instance.partsTemplate).settles());
+ 		if (instance.posedRoot) {
+ 			instance.local = posedLocal(*instance.posedRoot, instance.posedPath, instance.object);
+ 		}
+@@ -2392,11 +2590,26 @@ void LevelRenderer::syncObjects(TickBlend blend)
  			}
  		}
  		if (instance.partsTemplate && m_sources->partPose) {
@@ -2831,20 +3821,160 @@ index ecccf24..6e5dcba 100644
  			// The parts' animated UVs (0x0063b9b0, each object update): the
  			// distance each moved along its own z axis in the world.
  			instance.animatedUV = !m_animatedUVParts.empty();
-@@ -4155,6 +4290,8 @@ void LevelRenderer::build(const LevelSources& sources)
+@@ -2497,11 +2710,15 @@ void LevelRenderer::syncPlaced(const TickBlend& blend)
+ 
+ void LevelRenderer::syncDebris(const TickBlend& blend)
+ {
+-	m_instances.erase(std::remove_if(m_instances.begin(), m_instances.end(), [](const Instance& i) { return i.debris; }),
+-		m_instances.end());
++	if (m_hadDebris) {
++		m_instances.erase(std::remove_if(m_instances.begin(), m_instances.end(), [](const Instance& i) { return i.debris; }),
++			m_instances.end());
++		m_hadDebris = false;
++	}
+ 	if (!m_sources || !m_sources->effects || m_sources->effects->debris().empty()) {
+ 		return;
+ 	}
++	m_hadDebris = true;
+ 	// A part not shown collapses onto the piece's origin.
+ 	Mat4 collapsed;
+ 	collapsed.m = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
+@@ -2575,11 +2792,52 @@ void LevelRenderer::buildOverlay()
+ 	if (fps) {
+ 		appendFpsText(quads);
+ 	}
++	vertices.reserve(quads.size() * 6);
++	const std::string* lastPath = nullptr; // [OpenBF2142 port] a text's quads carry the same texture: asked for once
++	SDL_GPUTexture* image = nullptr;
++	std::vector<std::vector<std::array<float, 4>>> pieces;
+ 	for (const hud::HudQuad& q : quads) {
+-		SDL_GPUTexture* image = texture(m_sources->files, q.texture, scene::TextureClass::Interface);
++		if (!lastPath || *lastPath != q.texture) {
++			image = texture(m_sources->files, q.texture, scene::TextureClass::Interface);
++			lastPath = &q.texture;
++		}
+ 		if (!image) {
+ 			continue;
+ 		}
++		const auto addTriangle = [&vertices, &q](const std::array<float, 4>& a, const std::array<float, 4>& b,
++									 const std::array<float, 4>& c) {
++			for (const auto* corner : {&a, &b, &c}) {
++				Vertex v {};
++				v.position[0] = (*corner)[0];
++				v.position[1] = (*corner)[1];
++				v.texCoord[0] = (*corner)[2];
++				v.texCoord[1] = (*corner)[3];
++				v.normal[0] = q.color[0];
++				v.normal[1] = q.color[1];
++				v.normal[2] = q.color[2];
++				v.weight = q.color[3];
++				vertices.push_back(v);
++			}
++		};
++		const uint32_t first = static_cast<uint32_t>(vertices.size());
++		const auto finishQuad = [&] {
++			const uint32_t count = static_cast<uint32_t>(vertices.size()) - first;
++			if (!m_overlayGroups.empty() && m_overlayGroups.back().texture == image &&
++				m_overlayGroups.back().blend[0] == q.blend[0] && m_overlayGroups.back().blend[1] == q.blend[1]) {
++				m_overlayGroups.back().vertexCount += count;
++			} else {
++				m_overlayGroups.push_back({image, first, count, {q.blend[0], q.blend[1]}});
++			}
++		};
++		if (q.rotation == 0 && !q.clipped && q.sweep < 0) {
++			// Most quads (every glyph): the rectangle as it is.
++			const std::array<float, 4> a {q.x0, q.y0, q.u0, q.v0}, b {q.x1, q.y0, q.u1, q.v0}, c {q.x1, q.y1, q.u1, q.v1},
++				d {q.x0, q.y1, q.u0, q.v1};
++			addTriangle(a, b, c);
++			addTriangle(a, c, d);
++			finishQuad();
++			continue;
++		}
+ 		const float cx = q.pivotSet ? q.pivot[0] : (q.x0 + q.x1) * 0.5f;
+ 		const float cy = q.pivotSet ? q.pivot[1] : (q.y0 + q.y1) * 0.5f;
+ 		const float c = std::cos(q.rotation * 3.14159265f / 180.0f), s = std::sin(q.rotation * 3.14159265f / 180.0f);
+@@ -2620,33 +2878,19 @@ void LevelRenderer::buildOverlay()
+ 			continue;
+ 		}
+ 		// A wedge (HudQuad::sweep): the polygon cut to each quarter turn.
+-		const auto pieces = q.sweep >= 0 ? hud::sweepPieces(polygon, q.sweepAbout ? q.sweepCentre[0] : (q.x0 + q.x1) * 0.5f,
+-													 q.sweepAbout ? q.sweepCentre[1] : (q.y0 + q.y1) * 0.5f, q.sweep)
+-										 : std::vector<std::vector<std::array<float, 4>>> {polygon};
+-		const uint32_t first = static_cast<uint32_t>(vertices.size());
++		pieces.clear();
++		if (q.sweep >= 0) {
++			pieces = hud::sweepPieces(polygon, q.sweepAbout ? q.sweepCentre[0] : (q.x0 + q.x1) * 0.5f,
++				q.sweepAbout ? q.sweepCentre[1] : (q.y0 + q.y1) * 0.5f, q.sweep);
++		} else {
++			pieces.push_back(polygon);
++		}
+ 		for (const auto& piece : pieces) {
+ 			for (size_t i = 1; i + 1 < piece.size(); ++i) {
+-				for (const auto& corner : {piece[0], piece[i], piece[i + 1]}) {
+-					Vertex v {};
+-					v.position[0] = corner[0];
+-					v.position[1] = corner[1];
+-					v.texCoord[0] = corner[2];
+-					v.texCoord[1] = corner[3];
+-					v.normal[0] = q.color[0];
+-					v.normal[1] = q.color[1];
+-					v.normal[2] = q.color[2];
+-					v.weight = q.color[3];
+-					vertices.push_back(v);
+-				}
++				addTriangle(piece[0], piece[i], piece[i + 1]);
+ 			}
+ 		}
+-		const uint32_t count = static_cast<uint32_t>(vertices.size()) - first;
+-		if (!m_overlayGroups.empty() && m_overlayGroups.back().texture == image &&
+-			m_overlayGroups.back().blend[0] == q.blend[0] && m_overlayGroups.back().blend[1] == q.blend[1]) {
+-			m_overlayGroups.back().vertexCount += count;
+-		} else {
+-			m_overlayGroups.push_back({image, first, count, {q.blend[0], q.blend[1]}});
+-		}
++		finishQuad();
+ 	}
+ 	if (vertices.empty()) {
+ 		m_overlayGroups.clear();
+@@ -3840,8 +4084,11 @@ void LevelRenderer::prepareInstances(const Camera& camera, const Mat4& viewProje
+ 	cullScales.minimum = m_cullMinimum.update(m_sources && m_sources->quality ? m_sources->quality->geometry : 3,
+ 		renderer.minCullDistanceWrites, renderer.minCullDistance);
+ 	const float viewFar = viewFarDistance(m_sources && m_sources->viewDistance ? m_sources->viewDistance() : 500.0f, m_viewDistanceScale);
+-	const CullRecord cullRoot = cullRecord(cullScales, zoom, viewFar, false, overgrowthSeconds);
+ 	const CullRecord retailActor = cullRecord(cullScales, zoom, viewFar, true, overgrowthSeconds);
++	if (ultraLowGraphics()) { // [OpenBF2142 port] UltraLow.h: the scenery only
++		cullScales = ultraLowCullScales(cullScales, m_sources && m_sources->quality ? m_sources->quality->geometry : 3);
++	}
++	const CullRecord cullRoot = cullRecord(cullScales, zoom, viewFar, false, overgrowthSeconds);
+ 	// enhanced.actorRange (not retail): soldiers and vehicles drawn to the view distance, into the fog.
+ 	const bool actorRange = m_sources && m_sources->enhanced && m_sources->enhanced->enabled && m_sources->enhanced->actorRange;
+ 	const CullRecord cullActor = actorRange ? actorRangeRecord(retailActor) : retailActor;
+@@ -4155,6 +4402,10 @@ void LevelRenderer::build(const LevelSources& sources)
  	m_sources = &sources; // the quality levels the loaders read
  	m_placedParts.clear();
  	m_hadPlaced = false;
 +	m_partTrees.clear();
 +	m_restParts.clear();
++	m_synced.clear();
++	m_syncedRemovals = ~uint64_t {0};
  	// texturemanager.customTextureSuffix as the level's Init.con left it: the
  	// original swaps the textures at the end of the load (0x1000deb0 ->
  	// 0x10018ca0); the rewrite loads the variants as it goes.
+@@ -4375,7 +4626,8 @@ void LevelRenderer::draw(SDL_GPUCommandBuffer* commands, SDL_GPUTexture* color,
+ 		const scene::WaterSettings& w = water ? *water : waterDefaults;
+ 		const float viewScale = m_viewDistanceScale;
+ 		m_viewFog = viewFog(lights.fogColor, lights.fogStartEndAndBase, w.fogColor, w.fogStartEndAndBase,
+-			cluster && cluster->hasSea(), cluster ? cluster->seaWaterLevel() : 0.0f, camera.position.y, viewScale);
++			cluster && cluster->hasSea(), cluster ? cluster->seaWaterLevel() : 0.0f, camera.position.y, viewScale,
++			ultraLowGraphics() ? kUltraLowFog : 0.5f);
+ 	}
+ 	// The envmap nearest the camera (EnvMaps.h, 0x10064f30).
+ 	m_envMap = nullptr;
 diff --git a/src/Render/LevelRenderer.h b/src/Render/LevelRenderer.h
-index 76e93be..7f7ef53 100644
+index 76e93be..95da124 100644
 --- a/src/Render/LevelRenderer.h
 +++ b/src/Render/LevelRenderer.h
-@@ -169,6 +169,11 @@ struct LevelSources {
+@@ -169,6 +169,14 @@ struct LevelSources {
  	// Parts the game moves (wheels, steering): an offset and yaw/pitch/roll
  	// before the part's placement in its parent; asked each frame.
  	std::function<bool(uint32_t object, const std::string& part, world::Vec3& offset, world::Vec3& rotation)> partPose;
@@ -2852,20 +3982,28 @@ index 76e93be..7f7ef53 100644
 +	// parts, 4 a vehicle state; 0: nothing, its template's rest pose); and once per part while those flags stay,
 +	// whether partPose may answer for it (`pose`: the name it is asked with). Unset: always ask.
 +	std::function<int(uint32_t object)> partsPosed;
++	// [OpenBF2142 port] adds the objects that may change without moving (GameWorld::changingObjects and the view's
++	// own); an instance of any other is not asked about again until its object moves. Unset: all are asked.
++	std::function<void(std::vector<uint32_t>& ids)> changingObjects;
 +	std::function<bool(uint32_t object, const std::string& pose)> partMoves;
  	// A Titan part's look by its template's name: 0 whole, 1 wrecked (its wreck geometry), 2 gone (hidden).
  	std::function<int(uint32_t object, const std::string& part)> partLook;
  	// Ordinary vehicle armour's wreck look (including its delay/opt-out).
-@@ -533,6 +538,8 @@ private:
+@@ -533,6 +541,13 @@ private:
  		// Each template child's local matrix (in its parent) at the last two
  		// ticks, in the order collectParts walks them.
  		std::vector<Mat4> nodesTicked, nodesPrevious;
 +		std::vector<uint8_t> nodeMoves; // [OpenBF2142 port] partMoves of each node of partTree (posed objects)
 +		int nodeMovesFlags = -1;        // the partsPosed flags they were asked under
++		// [OpenBF2142 port] the object it belongs to and its place in m_objectBlend (kept while it exists), and whether nothing
++		// of the instance can change until its object moves (syncObjects).
++		const world::Object* placedObject = nullptr;
++		const render::ObjectBlend* placedBlend = nullptr;
++		bool settled = false;
  	};
  	// The children's blend while collectParts walks them (0x0043ef30).
  	struct NodeTickBlend {
-@@ -638,6 +645,37 @@ private:
+@@ -638,10 +653,59 @@ private:
  	// Whether retail blends a template's nodes between ticks (0x0043dc40), read once.
  	bool blendsBetweenTicks(const world::ObjectTemplate& objectTemplate) const;
  	mutable std::unordered_map<const world::ObjectTemplate*, bool> m_blendsBetweenTicks;
@@ -2896,6 +4034,8 @@ index 76e93be..7f7ef53 100644
 +		std::vector<Mat4> parts;
 +		std::vector<AnimatedUVPart> animated;
 +		bool lookAt = false; // a LookAtObject in the tree: always posed
++		// An instance at rest needs no further look (syncObjects): nothing turns to the camera, no texture slides.
++		bool settles() const { return !lookAt && animated.empty(); }
 +	};
 +	const RestParts& restParts(const LevelSources& sources, const world::ObjectTemplate& objectTemplate) const;
 +	mutable std::unordered_map<const world::ObjectTemplate*, RestParts> m_restParts;
@@ -2903,3 +4043,270 @@ index 76e93be..7f7ef53 100644
  	std::vector<AnimatedUVPart> m_animatedUVParts; // syncObjects' scratch
  	// Each object's transform at the last two ticks and as drawn (TickBlend.h).
  	using ObjectBlend = render::ObjectBlend;
+ 	std::unordered_map<uint32_t, ObjectBlend> m_objectBlend;
++	// [OpenBF2142 port] the objects of the last syncObjects in the manager's order (by id) with their blends
++	// (m_objectBlend's entries stay where they are), what the manager had made and removed by then, the passes'
++	// number, and the ids that may change without moving, marked for the pass.
++	struct SyncedObject {
++		uint32_t id;
++		const world::Object* object;
++		ObjectBlend* blend;
++	};
++	std::vector<SyncedObject> m_synced, m_syncedScratch;
++	uint64_t m_syncedRemovals = ~uint64_t {0};
++	uint32_t m_syncedNextId = 0;
++	uint32_t m_syncPass = 0;
++	std::vector<uint32_t> m_changingIds;
++	std::vector<uint8_t> m_changing; // by object id
++	bool m_hadDebris = false;
++	void syncObjectList(const world::ObjectManager& objects);
+ 	std::unordered_map<uint32_t, ObjectBlend> m_placedBlend; // by PlacedTemplate::key
+ 	std::map<std::pair<uint32_t, int>, ObjectBlend> m_decalPartBlend; // collision parts holding decals, by (object, part)
+ 	Mat4 drawnTransform(const world::Object& object) const;
+diff --git a/src/Render/TickBlend.h b/src/Render/TickBlend.h
+index 63af09c..ca04614 100644
+--- a/src/Render/TickBlend.h
++++ b/src/Render/TickBlend.h
+@@ -13,6 +13,7 @@
+ 
+ #include <algorithm>
+ #include <cmath>
++#include <cstdint>
+ 
+ namespace dice::hfe::render {
+ 
+@@ -121,6 +122,11 @@ inline Mat4 blendTransform(const Mat4& from, const Mat4& to, float alpha)
+ // An object's transform at its last two ticks and as drawn.
+ struct ObjectBlend {
+ 	Mat4 previous, current, drawn;
++	// [OpenBF2142 port] stepObjectBlend's: the place `current` was made from, whether nothing is left to blend
++	// (previous = current = drawn), and the pass in which `drawn` last changed.
++	float place[6] = {};
++	bool still = false;
++	uint32_t changed = 0;
+ };
+ 
+ // LevelRenderer::syncObjects' history, by object id: first drop the ids
+@@ -151,4 +157,34 @@ ObjectBlend& sampleObjectBlend(Map& blends, const typename Map::key_type& id, co
+ 	return o;
+ }
+ 
++// [OpenBF2142 port] sampleObjectBlend for an object whose place is given as numbers (position, then rotation):
++// one that stays where it is costs a comparison, as most of a level's thousands of objects do every frame; its
++// transform would come out the same. `transform` makes the matrix, `pass` numbers the passes from 1. Returns
++// whether it was drawn anew.
++template <class Transform>
++bool stepObjectBlend(ObjectBlend& o, const float (&place)[6], uint32_t pass, TickBlend blend, Transform transform)
++{
++	if (o.still && std::equal(place, place + 6, o.place)) {
++		return false;
++	}
++	const Mat4 now = transform();
++	if (o.changed == 0) {
++		o = {now, now, now}; // new: where it is
++	} else {
++		if (blend.ticked) {
++			o.previous = o.current;
++		}
++		o.current = now;
++		o.drawn = tickBlendJumped(o.previous.at(3, 1), o.current.at(3, 1)) ? o.current
++			: blendTransform(o.previous, o.current, blend.alpha);
++	}
++	std::copy(place, place + 6, o.place);
++	o.still = o.previous.m == o.current.m;
++	if (o.still) {
++		o.drawn = o.current; // not through the quaternions and back
++	}
++	o.changed = pass;
++	return true;
++}
++
+ } // namespace dice::hfe::render
+diff --git a/src/Render/UltraLow.h b/src/Render/UltraLow.h
+new file mode 100644
+index 0000000..95b7374
+--- /dev/null
++++ b/src/Render/UltraLow.h
+@@ -0,0 +1,35 @@
++// [OpenBF2142 port] The launcher's Ultra low graphics (BF2142_ULTRA_LOW=1), below the game's own Low, for phones whose
++// processor cannot draw the level: scenery is left out sooner, there is no grass, and the fog comes closer with the
++// view. Soldiers and vehicles are drawn as far as on Low.
++#pragma once
++
++#include "DistanceFade.h"
++
++#include <cstdlib>
++
++namespace dice::hfe::render {
++
++inline bool ultraLowGraphics()
++{
++	static const bool on = [] {
++		const char* value = std::getenv("BF2142_ULTRA_LOW");
++		return value && value[0] == '1';
++	}();
++	return on;
++}
++
++// The object manager's distances for the scenery. A player who raises the geometry quality in the game's menu gets
++// that quality's own.
++inline ObjectCullScales ultraLowCullScales(ObjectCullScales scales, int geometryQuality)
++{
++	if (geometryQuality <= 1) {
++		scales.area *= 0.75f;
++		scales.minimum *= 0.75f;
++	}
++	return scales;
++}
++
++// The fog's nearest end, as a part of the level's (the game stops at half).
++constexpr float kUltraLowFog = 0.35f;
++
++} // namespace dice::hfe::render
+diff --git a/src/World/ObjectTemplate.h b/src/World/ObjectTemplate.h
+index cdd0610..17e7aea 100644
+--- a/src/World/ObjectTemplate.h
++++ b/src/World/ObjectTemplate.h
+@@ -19,6 +19,7 @@
+ #include <map>
+ #include <memory>
+ #include <string>
++#include <string_view>
+ #include <vector>
+ 
+ namespace dice::hfe::world {
+@@ -32,8 +33,31 @@ struct ChildTemplate {
+ 	Vec3 rotation; // yaw/pitch/roll in degrees
+ };
+ 
++// ASCII folding, as the C locale's tolower does it. [OpenBF2142 port] Inline and transparent: settings().find("name")
++// made a string for each of the many lookups of a tick.
+ struct CaseInsensitiveLess {
+-	bool operator()(const std::string& a, const std::string& b) const;
++	using is_transparent = void;
++	bool operator()(std::string_view a, std::string_view b) const
++	{
++		const size_t n = a.size() < b.size() ? a.size() : b.size();
++		for (size_t i = 0; i < n; ++i) {
++			if (a[i] == b[i]) {
++				continue;
++			}
++			const unsigned char x = fold(a[i]), y = fold(b[i]);
++			if (x != y) {
++				return x < y;
++			}
++		}
++		return a.size() < b.size();
++	}
++
++private:
++	static unsigned char fold(char c)
++	{
++		const unsigned char u = static_cast<unsigned char>(c);
++		return u >= 'A' && u <= 'Z' ? static_cast<unsigned char>(u + ('a' - 'A')) : u;
++	}
+ };
+ 
+ // Template flags (IObjectTemplate::flags, vtable slot 0x44).
+diff --git a/src/World/ObjectTemplateManager.cpp b/src/World/ObjectTemplateManager.cpp
+index 1d8b448..f7c6897 100644
+--- a/src/World/ObjectTemplateManager.cpp
++++ b/src/World/ObjectTemplateManager.cpp
+@@ -30,21 +30,6 @@ bool TemplateNameEqual::operator()(const std::string& a, const std::string& b) c
+ 	return true;
+ }
+ 
+-bool CaseInsensitiveLess::operator()(const std::string& a, const std::string& b) const
+-{
+-	// ASCII folding, as the C locale's tolower does it, without a library
+-	// call per character: every template and setting lookup comes here.
+-	const size_t n = std::min(a.size(), b.size());
+-	for (size_t i = 0; i < n; ++i) {
+-		const unsigned char x = foldAscii(static_cast<unsigned char>(a[i]));
+-		const unsigned char y = foldAscii(static_cast<unsigned char>(b[i]));
+-		if (x != y) {
+-			return x < y;
+-		}
+-	}
+-	return a.size() < b.size();
+-}
+-
+ ObjectTemplate::ObjectTemplate(uint32_t classId, std::string typeName, std::string name, uint32_t id)
+ 	: m_classId(classId), m_typeName(std::move(typeName)), m_name(std::move(name)), m_id(id)
+ {
+diff --git a/tests/TickTimerTest.cpp b/tests/TickTimerTest.cpp
+index c8a62a0..7952f43 100644
+--- a/tests/TickTimerTest.cpp
++++ b/tests/TickTimerTest.cpp
+@@ -1,8 +1,12 @@
+ #include "Game/TickTimer.h"
+ #include "Main/MissileViewSmoothing.h"
++#include "Render/Fog.h"
+ #include "Render/TickBlend.h"
++#include "Render/UltraLow.h"
+ 
++#include <array>
+ #include <cmath>
++#include <map>
+ #include <unordered_map>
+ #include <utility>
+ #include "TestMain.h"
+@@ -197,3 +201,58 @@ TEST(TickBlend_SoldierEyeComposition)
+ 	CHECK(std::fabs(dice::hfe::composeSoldierEye(half, 0, 1.4f, 0.7f, 0.6f, 0, 10).pitch - 85 * 3.14159265f / 180) < 1e-5f);
+ 	CHECK(std::fabs(dice::hfe::composeSoldierEye(half, 0, -1.4f, 0.7f, 0.6f, 0, -10).pitch + 85 * 3.14159265f / 180) < 1e-5f);
+ }
++
++// [OpenBF2142 port] stepObjectBlend draws an object where sampleObjectBlend does, through moves, stops, turns and
++// jumps, and leaves one alone that stands still.
++TEST(TickBlend_StepSkipsOnlyWhatStandsStill)
++{
++	using namespace dice::hfe::render;
++	std::map<uint32_t, ObjectBlend> blends;
++	ObjectBlend stepped;
++	float place[6] = {10, 20, 30, 0, 0, 0};
++	const auto transform = [&place] {
++		const float yaw = place[3] * 3.14159265f / 180.0f;
++		Mat4 m = Mat4::translation({place[0], place[1], place[2]});
++		m.at(0, 0) = std::cos(yaw);
++		m.at(0, 2) = -std::sin(yaw);
++		m.at(2, 0) = std::sin(yaw);
++		m.at(2, 2) = std::cos(yaw);
++		return m;
++	};
++	unsigned seed = 1;
++	const auto next = [&seed](unsigned n) { return (seed = seed * 1103515245u + 12345u) / 65536u % n; };
++	int skipped = 0;
++	for (uint32_t pass = 1; pass <= 4000; ++pass) {
++		const bool ticked = next(2) == 0;
++		const float alpha = static_cast<float>(next(100)) / 100.0f;
++		if (ticked && (pass / 40) % 2 == 0) { // moves for a while, then stands
++			place[0] += static_cast<float>(next(5)) * 0.25f;
++			place[1] += next(50) == 0 ? 40.0f : 0.0f; // a jump (tickBlendJumped)
++			place[3] += static_cast<float>(next(20));
++		}
++		const ObjectBlend& sampled = sampleObjectBlend(blends, 1u, transform(), TickBlend {ticked, alpha});
++		const bool drawn = stepObjectBlend(stepped, place, pass, TickBlend {ticked, alpha}, transform);
++		skipped += drawn ? 0 : 1;
++		CHECK((stepped.changed == pass) == drawn);
++		for (int i = 0; i < 16; ++i) {
++			CHECK(std::fabs(stepped.drawn.m[static_cast<size_t>(i)] - sampled.drawn.m[static_cast<size_t>(i)]) < 2e-5f * (1 + std::fabs(sampled.drawn.m[static_cast<size_t>(i)])));
++		}
++	}
++	CHECK(skipped > 1000 && skipped < 2200);
++}
++
++// [OpenBF2142 port] Ultra low graphics: the scenery goes sooner only at the lowest geometry quality, and the fog may
++// come closer than the game's half.
++TEST(UltraLow_ScalesSceneryAndFog)
++{
++	using namespace dice::hfe::render;
++	const ObjectCullScales low = objectCullScales(1), ultra = ultraLowCullScales(low, 1), raised = ultraLowCullScales(objectCullScales(3), 3);
++	CHECK(ultra.area < low.area && ultra.minimum < low.minimum && ultra.actorArea == low.actorArea);
++	CHECK(raised.area == objectCullScales(3).area && raised.minimum == objectCullScales(3).minimum);
++	const std::array<float, 3> grey {128, 128, 128};
++	const std::array<float, 4> range {10, 400, 1, 0};
++	CHECK(viewFog(grey, range, grey, range, false, 0, 10, 0.35f).startEndAndBase[1] == 200);
++	CHECK(std::fabs(viewFog(grey, range, grey, range, false, 0, 10, 0.35f, kUltraLowFog).startEndAndBase[1] - 140) < 1e-3f);
++	CHECK(viewFog(grey, range, grey, range, false, 0, 10, 1.0f, kUltraLowFog).startEndAndBase[1] == 400);
++	CHECK(!ultraLowGraphics()); // only with BF2142_ULTRA_LOW=1
++}

@@ -61,6 +61,34 @@ _Unwind_Reason_Code frame(struct _Unwind_Context* context, void* arg)
     return ++f->depth < 48 ? _URC_NO_REASON : _URC_END_OF_STACK;
 }
 
+std::string g_log;
+
+// What the engine said last before it gave up, as a line of its own at the end of the log: the launcher shows it, and
+// a sent log is sorted by it (CrashLog.java). The engine prints its reason and then returns from main.
+void lastWords()
+{
+    fflush(stdout);
+    FILE* f = fopen(g_log.c_str(), "rb");
+    if (!f) return;
+    fseek(f, 0, SEEK_END);
+    const long size = ftell(f), from = size > 16384 ? size - 16384 : 0;
+    fseek(f, from, SEEK_SET);
+    std::string text(static_cast<size_t>(size - from), '\0');
+    text.resize(fread(&text[0], 1, text.size(), f));
+    fclose(f);
+    std::string found = "no reason given";
+    for (size_t end = text.size(); end > 0;) {
+        const size_t start = text.rfind('\n', end - 1);
+        const std::string line = text.substr(start == std::string::npos ? 0 : start + 1, end - (start == std::string::npos ? 0 : start + 1));
+        end = start == std::string::npos ? 0 : start;
+        if (line.find_first_not_of(" \r\t") == std::string::npos || line[0] == '[' || line.rfind("frame-stats", 0) == 0
+            || line.rfind("SND-", 0) == 0 || line.rfind("menu: account service", 0) == 0) continue;
+        found = line.substr(0, 300);
+        break;
+    }
+    fprintf(stderr, "\nFATAL ERROR: %s\n[crash] error: %s\n", found.c_str(), found.c_str());
+}
+
 // A crash prints its stack to the log (library + offset, symbolised against out/android/symbols).
 void crashed(int sig, siginfo_t* info, void*)
 {
@@ -152,17 +180,29 @@ std::string jstr(JNIEnv* env, jstring s)
 
 extern "C" {
 
-// The log file opens, crashes are reported, and the working directory becomes the engine's folder
-// (symbols/, the console tables the engine reads at start).
-JNIEXPORT jboolean JNICALL Java_io_github_sami16kazah_openbf2142_GameActivity_nativeSetup(JNIEnv* env, jclass, jstring workDir,
-    jstring log)
+// The log file opens (its first line names the game's folder: the inbox for crash logs takes only such logs), crashes
+// are reported, and the working directory becomes the engine's folder (symbols/, the console tables the engine reads
+// at start).
+JNIEXPORT jboolean JNICALL Java_io_github_sami16kazah_openbf2142_GameActivity_nativeSetup(JNIEnv* env, jclass, jstring gameDir,
+    jstring workDir, jstring log)
 {
-    openLog(jstr(env, log));
+    g_log = jstr(env, log);
+    openLog(g_log);
     crashReports();
+    const std::string game = jstr(env, gameDir);
+    fprintf(stderr, "[android] game folder %s: %s\n", game.c_str(), access(game.c_str(), R_OK) == 0 ? "ok" : strerror(errno));
     const std::string dir = jstr(env, workDir);
     const bool ok = chdir(dir.c_str()) == 0;
     fprintf(stderr, "[android] engine folder %s: %s\n", dir.c_str(), ok ? "ok" : strerror(errno));
     return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+// Ends the process at once: exit() runs the engine's destructors under Android's threads, which crashes.
+JNIEXPORT void JNICALL Java_io_github_sami16kazah_openbf2142_GameActivity_nativeLeave(JNIEnv*, jclass)
+{
+    fprintf(stderr, "[android] left the game\n");
+    fflush(stdout);
+    _exit(0);
 }
 
 // A line from the Java side in the log (the build, the phone, how the previous run ended).
@@ -226,6 +266,7 @@ int SDL_main(int argc, char* argv[])
     const int result = bf2142_main(argc, argv);
     fprintf(stderr, "[android] the game ended (%d)\n", result);
     fflush(stdout);
+    if (result != 0 && result != 75) lastWords();
     if (result == 75) {
         // the menu switched mods (Mod.activateMod): the launcher starts the game again with the new .mod
         JNIEnv* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());

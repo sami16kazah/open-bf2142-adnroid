@@ -19,6 +19,9 @@ This repository adds what the phone needs:
 **No game files are included, and none are downloaded.** You need your own Battlefield 2142: either the DVD
 installer with the 1.50 update and the 1.51 patch, or an installed 1.51 game.
 
+**Download:** `OpenBF2142.apk` from the [latest release](https://github.com/sami16kazah/open-bf2142-adnroid/releases/latest).
+What is new is in the release's notes.
+
 ---
 
 ## Contents
@@ -63,7 +66,8 @@ The reasons behind each change and the findings along the way are in [docs/port.
 
 - **Your own game data, imported on the phone.** The importer works from either source:
   - the DVD installer: InstallShield cabinets, then the 1.50 update's RTPatch deltas, then the 1.51 patch;
-  - an installed game folder.
+  - an installed game folder, **moved or copied** into the app as you choose. Move needs no extra space: each file
+    leaves your folder as soon as it is in the app. A move that is stopped goes on when you choose the folder again.
 
   Nothing from the installer is ever run. The result is checked to be byte-identical to retail 1.51.
 - **A launcher** with these settings:
@@ -77,9 +81,11 @@ The reasons behind each change and the findings along the way are in [docs/port.
 - **No account needed offline.** The game signs in at once as a local account and opens on the main menu, like
   BF2's local profiles.
 - **Bots on 16, 32 and 64-player maps** in singleplayer and co-op, with the launcher's number of bots (up to 255).
-- **Mods:** "Add a mod" in the launcher, or a copy over USB into the game's `mods` folder. Switching mods in the
-  game's own menu works too (the game restarts with the mod).
-- **Gyroscope aiming** on foot and in turrets: always, or only while zoomed.
+- **Mods:** "Add mods" in the launcher takes a mod's folder (move or copy), a `.zip`, or an installer `.exe` that is a
+  zip or made with NSIS (it is unpacked, never run). A copy over USB into the game's `mods` folder works as well.
+  Switching mods in the game's own menu works too (the game restarts with the mod).
+- **A check for incomplete files** before the game starts: archives that a copy cut short are named, with their size.
+- **Gyroscope aiming** on foot and in turrets: always, only while zoomed, or only while firing.
 - **Touch controls** from the BF2 port, with layouts that follow what you are doing (on foot, driver,
   gunner, pilot, menus, comm roses), plus gamepad, mouse and keyboard support.
 - **Phone-friendly rendering:**
@@ -87,20 +93,24 @@ The reasons behind each change and the findings along the way are in [docs/port.
   - the game can draw at a lower resolution and scale up;
   - the Vulkan device doesn't ask for features Mali lacks.
 - **Online play** through [NovGames](https://2142.novgames.ru/), since OpenSpy's BF2142 servers are down.
-- **A log file you can send:** the engine's whole output, crash backtraces, the loading timeline, and a watchdog
-  that notes where the game stopped if it ever stops drawing.
+- **Crash logs that send themselves, if you agree.** After a crash or an error the launcher asks whether it may send the
+  log to the developer. Nothing is sent without your yes (see [Crash logs](#crash-logs)).
+- **A log file:** the engine's whole output, crash backtraces, the loading timeline, and a watchdog that notes where the
+  game stopped if it ever stops drawing.
 
 ## Installing
 
-1. Build the APK (see [Building](#building)) and install `OpenBF2142.apk`. On the phone, open it and allow
-   installing from that source. You need Android 9 or newer, 64-bit (arm64), with Vulkan.
+1. Download `OpenBF2142.apk` from the [latest release](https://github.com/sami16kazah/open-bf2142-adnroid/releases/latest)
+   (or [build it](#building)). On the phone, open it and allow installing from that source. You need Android 9 or newer,
+   64-bit (arm64), with Vulkan. To update, open the new APK over the old app: uninstalling deletes the game files in it.
 2. Copy your Battlefield 2142 to the phone, for example to `Download`. Either:
    - the installer folder, as on the DVD: `Setup` with `data1.hdr`, `data1.cab` and `data2.cab`, plus
      `BF2142_Update_1.50.exe` and `BF2142_Patch_1.51.exe` (about 5.8 GB), or
    - an installed Battlefield 2142 1.51: the folder holding `mods` and `python`.
 3. Start OpenBF2142 and choose that folder.
    - The installer is unpacked and patched to 1.51: about 2.4 GB, a few minutes.
-   - An installed game is copied without its Windows programs.
+   - An installed game is moved or copied, without its Windows programs. The launcher asks which: **Move** needs no
+     extra space, but empties your folder, so keep a copy on your PC; **Copy** needs the same space again.
    - The import's own log is `Android/data/io.github.sami16kazah.openbf2142/files/import.log`.
 
 On a PC you can make the same game folder:
@@ -112,11 +122,12 @@ On a PC you can make the same game folder:
 
 | Section | Options |
 | --- | --- |
-| Game | the game or mod: every folder in the game's `mods` that has a `mod.desc`; "Add a mod" copies a mod's folder in |
+| Game | the game or mod: every folder in the game's `mods` that has a `mod.desc`; "Add mods" takes a folder, a `.zip` or an installer |
 | Bots | number of bots (0–255, BF2142's own limit; a phone keeps up with about 20–40; on a real 32/64 layout only a few dozen play at once, as bots spawn only where their navigation leads), bot skill (75 % by default); how 32 and 64-player maps are played (see [Map sizes and bots](#map-sizes-and-bots)); all weapons and unlocks (off: the kits' own weapons) |
-| Graphics | Very low / Low / Medium / High: texture size, the game's quality presets, view distance, bloom, drawing resolution (Very low: an eighth of the texture memory, the game's lowest settings, 40 % resolution, for older phones). Also the drawing resolution on its own (0 = the preset's), and a frame rate limit: 30, 45, 60 (default) or off |
-| Touch controls | shown / auto / hidden; look and zoomed-look speed; gyroscope aiming (off / always / only while zoomed) with its speed and up-down inversion; turret and flight stick speeds; pedals for land vehicles, jets and gunships; tilt steering and lean; AIM mode; weapon tap; EXIT hold; shortest key press; button size and visibility; a left FIRE button in gunner and passenger seats; reset EDIT HUD |
+| Graphics | Ultra low / Very low / Low / Medium / High: texture size, the game's quality presets, view distance, bloom, drawing resolution (Very low: big textures at an eighth of their size, the game's lowest settings, 40 % resolution, for older phones; Ultra low: a sixteenth, no grass, closer fog, small far things left out, 33 % resolution, for very old phones). Also the drawing resolution on its own (0 = the preset's), a frame rate limit (20, 30, 45, 60 (default), 90, 120 or off), and the frame rate with the battery's temperature over the game |
+| Touch controls | shown / auto / hidden; look and zoomed-look speed; gyroscope aiming (off / always / only while zoomed / only while firing) with its speeds and up-down inversion; turret stick, turret drag and flight stick speeds; LOOK in aircraft held or tapped on and off; pedals for land vehicles, jets and gunships; tilt steering and lean; AIM mode; weapon tap; EXIT hold; shortest key press; button size and visibility; a left FIRE button in gunner and passenger seats, and one on foot for the index finger; whether sliding on FIRE and AIM turns the view; reset EDIT HUD |
 | Multiplayer | online play: Off (offline and LAN), NovGames, or OpenSpy; the local player name |
+| Log | where the logs are, and whether the launcher sends the log of a crash by itself |
 | Play | starts the game |
 
 "Import the game files again" redoes the import, for example after copying a different version.
@@ -133,15 +144,15 @@ On a PC you can make the same game folder:
   - aircraft get a flight stick, and pedals if you choose them. In tilt steering (the default) the flight stick
     sets a lean and the controls hold it; the left stick or the UP / DOWN pedals work the collective (W / S):
     up climbs, down sinks, a part push climbs or sinks gently. BF2142's rotors react slowly, so give it a
-    moment.
+    moment. **LEVEL** (or H on a keyboard) switches tilt steering on and off while you fly.
 - **Spawn screen:** after a death it opens as a screen you tap: tap a spawn point (a tap near one picks the
   nearest) and DONE. In a game you joined, a spawn point is already chosen, so DONE alone spawns you. When the
   screen is closed, SPAWN (Enter) opens it again.
 - **Scoreboard:** SCORE (in MORE) keeps it open; swipe up or down to scroll through the players, tap to close it.
 - **Chat:** ALL, TEAM or SQUAD (in MORE) opens the chat line and the Android keyboard; Enter sends, and the
   keyboard closes with the line.
-- **Gyroscope aiming** (launcher option): turn and tilt the phone to aim, on foot and in turrets, always or
-  only while zoomed.
+- **Gyroscope aiming** (launcher option): turn and tilt the phone to aim, on foot and in turrets, always, only
+  while zoomed, or only while firing.
 - **Everywhere:**
   - MORE holds every other key: map, scoreboard, commander, squad screen, F-keys;
   - EDIT HUD moves and resizes every control;
@@ -221,6 +232,23 @@ What to look for in them:
 - **`[crash]`:** a backtrace. Symbolise it against the unstripped libraries in `out/android/symbols`:
   `eu-addr2line -e out/android/symbols/libmain.so <offset>`.
 
+### Crash logs
+
+When a game crashed, froze, ran out of memory or quit with an error, the launcher asks whether it may send the log to the
+developer: always, only this one, or never. You can change the answer under "Log" in the launcher. A game that ended well
+never sends anything.
+
+- **Taken out before it leaves the phone:** your player, soldier and account names, passwords, e-mail and network
+  addresses, and the names of other players and servers and the chat in the engine's own lines. A mod's own messages can
+  still hold another player's name.
+- **What stays:** the phone model, Android version, launcher settings, the mod, the map, the names and sizes of the mod's
+  files, and the engine's messages.
+- The log goes to a private inbox that the two ports share ([how it works](https://github.com/sami16kazah/open-bf2-android/tree/main/server/crash-logs)).
+  It keeps only plain text in the app's own log format, full logs of new errors only, stores no network address (only a scrambled
+  mark that tells a repeated report from a new one), and deletes everything after 30 days. Each error is sent once.
+- The launcher then shows a code such as `K7F3QX`: write it in your issue, and the log does not need to be attached.
+- A fork should set its own inbox, or none: `INBOX` in `CrashLog.java`.
+
 ## How it works
 
 ```
@@ -245,6 +273,8 @@ What to look for in them:
   - the launcher's bot, unlock and graphics settings;
   - the automatic offline login;
   - the NovGames protocol differences;
+  - drawing that only looks at what moves, a HUD that keeps what it looked up, and the Ultra low setting
+    (`Render/TickBlend.h`, `Render/UltraLow.h`);
   - the loading log.
 - **`tools/isextract/`:** the game data import, shared by the app and the PC tool.
   - InstallShield 10.5 cabinets are read with [unshield](https://github.com/twogood/unshield).
@@ -254,7 +284,10 @@ What to look for in them:
     [docs/port.md](docs/port.md).
   - The patch chain is base → 1.05 → 1.06 → 1.10 → 1.20 → 1.25 → 1.40 → 1.50, then the 1.51 cabinets.
 - **`android/`:** the app.
-  - `SetupActivity` is the launcher; `GameImport` reads your files through Android's file picker (SAF).
+  - `SetupActivity` is the launcher; `GameImport` reads the installer through Android's file picker (SAF).
+  - `GameFolder` and `ModImport` take an installed game and mods from a folder (`SourceFolder`: move or copy), `ModImport`
+    also from zips and NSIS installers (`NsisInstaller`); `GameFiles` finds archives that were cut short.
+  - `CrashSender` and `CrashLog` find a crash, ask, take private words out and send the log.
   - `GameActivity` runs the game.
   - `FpsPad`, `TouchLayout`, `LayoutEditor` and `TouchSettings` are the controls.
   - `Graphics`, `BotSettings`, `ProfileFiles` and `MapSizes` handle the game's settings.
@@ -266,6 +299,7 @@ What to look for in them:
   - `build_import_tool.sh`: the PC import tool;
   - `check_content.py`: compares a game folder with DICE's fingerprints;
   - `map_sizes.py`: the launcher's map size edit, for a PC game folder;
+  - `test_crash_log.sh`, `test_game_files.sh`, `test_mod_import.sh`, `test_touch_layout.sh`: the app's Java parts on a PC;
   - `fetch_deps.sh`: pinned third-party sources, checked by SHA-256.
 
 ## Building
@@ -334,13 +368,13 @@ still open, most important first.
    - The comm roses (SPOT / ORDERS) on the phone.
    - Titan-specific controls: the Titan's guns, drop pods, the commander's screen.
    - Menus where BF2142's small buttons are hard to hit.
-4. **Performance.** On the A25 at Low with 20 bots on a 64-player map the game ran at about 30 fps, held back
-   by the CPU, not the GPU. Per frame, posing the objects for drawing took about 15 ms and bots and physics
-   about 10 ms. Done so far:
-   - posing for drawing cut by about 45 % (5.3 → 2.9 ms on a PC);
-   - the CPU texture decode spread over four cores;
-   - a frame rate limit;
-   - a Very low preset.
+4. **Performance.** The phone is held back by its processor, not by its graphics chip: on the A25 at Low with 20 bots on
+   a 64-player map, a build of December 23 ran at about 45 fps (22 ms a frame: about 6 ms for bots and physics, 7 ms for
+   getting the objects ready to draw, 7 ms for drawing and the HUD). Done since then, **measured on a PC only, not on a
+   phone yet**:
+   - objects that stand still are no longer looked at every frame;
+   - the HUD's scripts take about half the time (0.8 → 0.4 ms on a PC) and draw exactly the same picture;
+   - an Ultra low setting for very old phones.
 
    Still to do:
    - the bots' and physics' time;
@@ -362,8 +396,6 @@ still open, most important first.
    have been played: whole rounds, round changes and map rotation are still to try.
 9. **Rewrite updates.** The submodule is pinned to the rewrite's `main` (67cfab7). Its `pr4-review-fixes` branch
    has hundreds of newer commits that have not been taken in; the patch will need rebasing when they are.
-10. **Releases.** There is no prebuilt APK yet; build it from source. The APK carries no game data, so it could
-    be published once it has been tested on more than one phone.
 
 ### Engine (the rewrite itself, upstream)
 
