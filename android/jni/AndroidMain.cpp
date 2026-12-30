@@ -22,6 +22,8 @@
 
 #include <sys/syscall.h>
 
+#include "CrashReport.h"
+
 int bf2142_main(int argc, char** argv);
 extern "C" unsigned bf2142AndroidHeartbeats(); // frames gone by (engine: Main/AndroidState.cpp)
 
@@ -39,26 +41,6 @@ void openLog(const std::string& path)
     close(fd);
     setvbuf(stdout, nullptr, _IOLBF, 0);
     setvbuf(stderr, nullptr, _IONBF, 0);
-}
-
-struct Frames {
-    int depth;
-};
-
-_Unwind_Reason_Code frame(struct _Unwind_Context* context, void* arg)
-{
-    Frames* f = static_cast<Frames*>(arg);
-    const uintptr_t pc = _Unwind_GetIP(context);
-    if (!pc) return _URC_END_OF_STACK;
-    Dl_info info {};
-    if (dladdr(reinterpret_cast<void*>(pc), &info) && info.dli_fname) {
-        const char* lib = strrchr(info.dli_fname, '/');
-        dprintf(2, "  #%02d pc %p %s+0x%lx %s\n", f->depth, reinterpret_cast<void*>(pc), lib ? lib + 1 : info.dli_fname,
-            static_cast<unsigned long>(pc - reinterpret_cast<uintptr_t>(info.dli_fbase)), info.dli_sname ? info.dli_sname : "");
-    } else {
-        dprintf(2, "  #%02d pc %p\n", f->depth, reinterpret_cast<void*>(pc));
-    }
-    return ++f->depth < 48 ? _URC_NO_REASON : _URC_END_OF_STACK;
 }
 
 std::string g_log;
@@ -89,29 +71,6 @@ void lastWords()
     fprintf(stderr, "\nFATAL ERROR: %s\n[crash] error: %s\n", found.c_str(), found.c_str());
 }
 
-// A crash prints its stack to the log (library + offset, symbolised against out/android/symbols).
-void crashed(int sig, siginfo_t* info, void*)
-{
-    dprintf(2, "\n[crash] signal %d (%s), fault address %p\n", sig, strsignal(sig), info ? info->si_addr : nullptr);
-    Frames f {0};
-    _Unwind_Backtrace(frame, &f);
-    signal(sig, SIG_DFL);
-    raise(sig);
-}
-
-void crashReports()
-{
-    struct sigaction action {};
-    action.sa_sigaction = crashed;
-    action.sa_flags = SA_SIGINFO | SA_ONSTACK;
-    static char altStack[64 * 1024];
-    stack_t ss {};
-    ss.ss_sp = altStack;
-    ss.ss_size = sizeof altStack;
-    sigaltstack(&ss, nullptr);
-    for (int sig : {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT}) sigaction(sig, &action, nullptr);
-}
-
 // --- the watchdog: when no frame (menu, loading screen or game) has gone by for a while, the log gets the game
 // thread's stack and the memory, so a phone that stops loading or playing says where (there is no adb).
 std::atomic<bool> g_visible {true};
@@ -136,8 +95,7 @@ long kilobytes(const char* file, const char* key)
 void stackRequested(int, siginfo_t*, void*)
 {
     dprintf(2, "[watchdog] the game thread is at:\n");
-    Frames f {0};
-    _Unwind_Backtrace(frame, &f);
+    crashreport::stack();
 }
 
 void watchdog()
@@ -188,7 +146,7 @@ JNIEXPORT jboolean JNICALL Java_io_github_sami16kazah_openbf2142_GameActivity_na
 {
     g_log = jstr(env, log);
     openLog(g_log);
-    crashReports();
+    crashreport::install();
     const std::string game = jstr(env, gameDir);
     fprintf(stderr, "[android] game folder %s: %s\n", game.c_str(), access(game.c_str(), R_OK) == 0 ? "ok" : strerror(errno));
     const std::string dir = jstr(env, workDir);

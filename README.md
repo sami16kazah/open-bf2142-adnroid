@@ -229,7 +229,9 @@ What to look for in them:
 - **`[load]`:** the loading's progress, time and memory.
 - **`frame-stats`:** the frame rate and where the time goes, every 10 s.
 - **`[watchdog]`:** the game thread's stack, written when no frame has been drawn for 15 s while the game is on screen.
-- **`[crash]`:** a backtrace. Symbolise it against the unstripped libraries in `out/android/symbols`:
+- **`[crash]`:** the thread, Android's own message if it has one (for a damaged heap, say), what memory the bad address is
+  in, the registers, and a backtrace, then those of the other threads. Symbolise them against the unstripped libraries in
+  `out/android/symbols`:
   `eu-addr2line -e out/android/symbols/libmain.so <offset>`.
 
 ### Crash logs
@@ -242,7 +244,8 @@ never sends anything.
   addresses, and the names of other players and servers and the chat in the engine's own lines. A mod's own messages can
   still hold another player's name.
 - **What stays:** the phone model, Android version, launcher settings, the mod, the map, the names and sizes of the mod's
-  files, and the engine's messages.
+  files, and the engine's messages. After a crash also where in the program it was, the processor's registers, and what the
+  app's other threads were doing.
 - The log goes to a private inbox that the two ports share ([how it works](https://github.com/sami16kazah/open-bf2-android/tree/main/server/crash-logs)).
   It keeps only plain text in the app's own log format, full logs of new errors only, stores no network address (only a scrambled
   mark that tells a repeated report from a new one), and deletes everything after 30 days. Each error is sent once.
@@ -300,6 +303,7 @@ never sends anything.
   - `check_content.py`: compares a game folder with DICE's fingerprints;
   - `map_sizes.py`: the launcher's map size edit, for a PC game folder;
   - `test_crash_log.sh`, `test_game_files.sh`, `test_mod_import.sh`, `test_touch_layout.sh`: the app's Java parts on a PC;
+  - `test_crash_report.sh`: what a native crash writes, with small programs that crash on purpose;
   - `fetch_deps.sh`: pinned third-party sources, checked by SHA-256.
 
 ## Building

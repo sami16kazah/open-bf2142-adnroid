@@ -10,7 +10,8 @@ ENGINE="$(command -v podman || command -v docker)"
 tools/build_android_deps.sh
 [ -d out/android/src/unshield-6f14d7a7a8273ba0fffb21bfd4d0c3736c4eb9ce ] || tar -xzf deps/unshield-6f14d7a.tar.gz -C out/android/src
 mkdir -p out/android/dotandroid out/android/gradle-home
-BUILD_NAME="$(date -u +%Y%m%d-%H%M) $(git rev-parse --short HEAD)$(git diff --quiet HEAD -- . || echo +)"
+# the version (VERSION), UTC date and commit (+ when the tree has changes)
+BUILD_NAME="$(cat VERSION) ($(date -u +%Y%m%d-%H%M) $(git rev-parse --short HEAD)$(git diff --quiet HEAD -- . || echo +))"
 BUILD_CODE=$(( ($(date -u +%s) - $(date -u -d 2026-01-01 +%s)) / 60 ))
 "$ENGINE" run --rm -v "$PWD":/w:z -v "$PWD/out/android/dotandroid":/root/.android:z \
     -v "$PWD/out/android/gradle-home":/root/.gradle:z -w /w -e STAGE="${1:-apk}" -e BUILD_NAME="$BUILD_NAME" \

@@ -80,6 +80,16 @@ public final class CrashLogTest {
             {"gpu: Mali-G68, driver Mali-G68 32.1.0 (v1.r32p1-01bet2), ASTC textures supported", null},
             {"  #05 pc 0x75727c251c libmain.so+0x10bd51c _ZN4dice3hfe2ai12AIObjectUnit4initEv", null},
             {"settings from Profiles/Default, 123 x", null},
+            // the details of a crash (android/jni/CrashReport.h)
+            {"  thread \"SDLThread\" (12345), signal code 1", null},
+            {"  Android says: Scudo ERROR: corrupted chunk header at address 0x200007a2c8f5e10", null},
+            {"  the thread's stack is full (stack pointer 0x7a2c8f5e10)", null},
+            {"  the address is in [anon:scudo:primary] (rw-p), 0x1f0 after its start, 0x3fe10 before its end", null},
+            {"  the address is in no memory of the game: 0x40 after the end of libmain.so (r-xp), 0x10 before base.apk (r--p)", null},
+            {"  pc 0000006fbb6e271c  lr 0000006fbb6e254c  sp 0000007a2c8f5e10", null},
+            {"  x25 0000000000000000 b400007b1c2d3e4f 0000000000000001 fffffffffffffff8 0000007a2c8f5e80", null},
+            {"    thread \"Thread-12\" (12350) crashed too: signal 6, address 0x1a2b", null},
+            {"    #03 pc 0x73250e984c [vdso]+0x84c __kernel_rt_sigreturn", null},
         };
         for (String[] l : lines) same(l[0].substring(0, Math.min(60, l[0].length())), l[1] == null ? l[0] : l[1], CrashLog.clean(l[0], mine));
 
@@ -108,6 +118,10 @@ public final class CrashLogTest {
         String one = CrashLog.errorOf(String.format(crash, "map a", "0x8", "71", "72", "0x1f9058", "1"), "native crash: x", "pr");
         same("which error", "20261228-1510 0522e97 | signal 11 libpython3.14.so+0x1f9058 libpython3.14.so+0x19583c libmain.so+0x10bd51c", one);
         same("the same in another game", one, CrashLog.errorOf(String.format(crash, "map b", "0xffff10", "91", "92", "0x1f9058", "2"), "killed by signal 11", "pr"));
+        same("the details of a newer build do not make it another error", one, CrashLog.errorOf(String.format(crash, "map a", "0x8", "71", "72", "0x1f9058", "1")
+                .replace("  #00 pc", "  thread \"SDLThread\" (12345), signal code 1\n  Android says: Scudo ERROR: x\n  pc 01  lr 02  sp 03\n  #00 pc")
+                + "  the other threads:\n    thread \"sound\" (12346)\n    #00 pc 0x1 libopenal.so+0x1 \n    #01 pc 0x2 [vdso]+0x84c __kernel_rt_sigreturn\n    #02 pc 0x3 libSDL3.so+0x4 \n",
+                "native crash: x", "pr"));
         check("another place is another error", !one.equals(CrashLog.errorOf(String.format(crash, "map a", "0x8", "71", "72", "0x1f9060", "1"), "native crash: x", "pr")));
         check("another build too", !one.equals(CrashLog.errorOf(String.format(crash, "map a", "0x8", "71", "72", "0x1f9058", "1").replace("-1510", "-1700"), "native crash: x", "pr")));
         same("out of memory", "20261228-1510 0522e97 | low memory, mod bf2043", CrashLog.errorOf("[android] build 20261228-1510 0522e97, x\n", "low memory (lmk), memory 5120 MB PSS", "bf2043"));

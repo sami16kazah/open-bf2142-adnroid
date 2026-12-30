@@ -185,6 +185,10 @@ The user's copy is the DVD installer (InstallShield 10.5) with `BF2142_Update_1.
 - `CrashLog` blanks names, chat, addresses, passwords and mails line by line (`LINES` lists the engine's lines that hold
   them; a new engine line that names a player belongs there) and packs the log for the inbox that the Battlefield 2 port
   runs.
+- `jni/CrashReport.h` (the same file in the Battlefield 2 port) writes a crash: the thread, Android's own message (bionic keeps it
+  in a mapping called "abort message"; a damaged heap is named only there), the memory the bad address is in, the registers,
+  the stack, and the other threads' stacks. It came after a log from a Fall of Berlin game with 99 bots where two threads found the heap
+  damaged at once and wrote into each other (2026-12-30): the cause of that crash is still open, the next log should name it.
 
 ## Phone notes (to be confirmed on the A25)
 
